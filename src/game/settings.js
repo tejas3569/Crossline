@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
   crosshairSize: 8,
   invertY: false,
   botCount: 5,
+  autoShoot: false,
+  autoScope: false,
 };
 
 export function loadSettings() {

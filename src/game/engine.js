@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { MATCH, MSG, PLAYER } from '../../shared/constants.js';
+import { MATCH, MOVE, MSG, PLAYER } from '../../shared/constants.js';
 import { getMap } from '../../shared/mapData.js';
 import { clamp, getEyeHeight, raycastMap, raycastPlayer, stepMovement } from '../../shared/physics.js';
 import { getWeapon, WEAPON_ORDER } from '../../shared/weapons.js';
@@ -24,7 +24,7 @@ export class GameEngine {
     this.settings = settings;
     this.cb = callbacks;
 
-    this.mode = 'menu'; // 'menu' | 'playing' | 'paused'
+    this.mode = 'menu'; // 'menu' | 'intro' | 'playing' | 'paused'
     this.online = false;
     this.mapId = 'outpost';
     this.map = getMap(this.mapId);
@@ -36,6 +36,12 @@ export class GameEngine {
     this.selectedWeapon = 'rifle';
     this.lobbyHero = null;
     this.lobbyHeroYaw = 0.25;
+    this.introTimer = 0;
+    this.introAngle = 0;
+    this.boostTimer = 0;
+    this.boostCooldown = 0;
+    this.autoScopeActive = false;
+    this.lastKiller = null; // { id, name, team, hp }
 
     // Renderer
     const isLow = Boolean(settings.lowGraphics);
@@ -157,6 +163,7 @@ export class GameEngine {
       onLook: (dyaw, dpitch) => this.handleLook(dyaw, dpitch),
       onShootPress: () => this.tryShoot(),
       onReload: () => this.tryReload(),
+      onBoost: () => this.triggerBoost(),
       onSwitchWeapon: (w) => this.switchWeapon(w),
       onToggleWeapon: () => {
         const idx = WEAPON_ORDER.indexOf(this.local.weapon);
@@ -483,6 +490,7 @@ export class GameEngine {
     }
 
     this.mode = 'playing';
+    this.hudEmitAccum = 1;
     if (this.lobbyHero) this.lobbyHero.root.visible = false;
     this.viewmodel.setVisible(true);
     this.input.setEnabled(true);
@@ -506,6 +514,34 @@ export class GameEngine {
     this.cb.onPauseChange?.(false);
   }
 
+  startIntro(mapId) {
+    if (mapId && mapId !== this.mapId) this.loadMap(mapId);
+    this.mode = 'intro';
+    this.introTimer = 3.0;
+    this.introAngle = 0;
+    this.viewmodel.setVisible(false);
+    if (this.lobbyHero) this.lobbyHero.root.visible = false;
+    this.input.setEnabled(false);
+    this.cb.onModeChange?.('intro');
+  }
+
+  finishIntro() {
+    if (this.mode !== 'intro') return;
+    this.mode = 'class_select';
+    this.introTimer = 0;
+    this.cb.onIntroDone?.();
+  }
+
+  triggerBoost() {
+    if (this.mode !== 'playing' || !this.local.alive) return false;
+    if (this.boostTimer > 0 || this.boostCooldown > 0) return false;
+    this.boostTimer = MOVE.BOOST_DURATION;
+    this.boostCooldown = MOVE.BOOST_COOLDOWN;
+    this.hudEmitAccum = 1;
+    this.audio.playSwitch();
+    return true;
+  }
+
   returnToMenu() {
     this.input.exitLock();
     this.input.setEnabled(false);
@@ -513,6 +549,10 @@ export class GameEngine {
     this.online = false;
     this.mode = 'menu';
     this.adsHeld = false;
+    this.autoScopeActive = false;
+    this.boostTimer = 0;
+    this.boostCooldown = 0;
+    this.lastKiller = null;
     this.viewmodel.setVisible(false);
     if (this.lobbyHero) this.lobbyHero.root.visible = true;
     this.clearVisuals();
@@ -688,6 +728,12 @@ export class GameEngine {
       if (msg.headshot) this.cb.onMatchStat?.('headshots', 1);
     } else if (msg.victimId === this.local.id) {
       this.cb.onMatchStat?.('deaths', 1);
+      this.lastKiller = {
+        id: msg.killerId,
+        name: msg.killerName || 'ENEMY',
+        team: msg.killerTeam || 'red',
+        hp: typeof msg.killerHp === 'number' ? msg.killerHp : 100,
+      };
     }
     this.cb.onKillFeed?.({
       ...msg,
@@ -998,6 +1044,12 @@ export class GameEngine {
           if (headshot) this.cb.onMatchStat?.('headshots', 1);
         } else if (hitEntity.id === this.local.id) {
           this.cb.onMatchStat?.('deaths', 1);
+          this.lastKiller = {
+            id: shooter.id,
+            name: shooter.name || 'BOT',
+            team: shooter.team || 'red',
+            hp: Math.max(0, Math.round(shooter.hp)),
+          };
         }
 
         this.cb.onKillFeed?.({
@@ -1107,14 +1159,71 @@ export class GameEngine {
     this.scoreboardData = board;
   }
 
+  /**
+   * Checks if a living enemy (NOT teammate, NOT occluded by walls, within weapon range)
+   * is cleanly under the crosshair. Used by Auto Scope and Auto Shoot settings.
+   */
+  findEnemyUnderCrosshair(wDef) {
+    const ox = this.local.x;
+    const oy = this.local.y + getEyeHeight(this.local.crouchAmount);
+    const oz = this.local.z;
+    const dx = -Math.sin(this.local.yaw) * Math.cos(this.local.pitch);
+    const dy = Math.sin(this.local.pitch);
+    const dz = -Math.cos(this.local.yaw) * Math.cos(this.local.pitch);
+
+    const mapHit = raycastMap(ox, oy, oz, dx, dy, dz, this.map, wDef.range);
+    const maxDist = mapHit ? mapHit.t : wDef.range;
+
+    if (this.online) {
+      for (const [id, vis] of this.visuals.entries()) {
+        if (id === this.local.id || !vis.alive) continue;
+        if (vis.team && this.local.team && vis.team === this.local.team) continue;
+        const tObj = { x: vis.root.position.x, y: vis.root.position.y, z: vis.root.position.z, crouchAmount: vis.currentCrouch };
+        const h = raycastPlayer(ox, oy, oz, dx, dy, dz, tObj, maxDist);
+        if (h) return true;
+      }
+      return false;
+    }
+
+    for (const bot of this.offlineBots) {
+      if (!bot.alive) continue;
+      if (bot.team && this.local.team && bot.team === this.local.team) continue;
+      const h = raycastPlayer(ox, oy, oz, dx, dy, dz, bot, maxDist);
+      if (h) return true;
+    }
+    return false;
+  }
+
   updateLocalPlayer(dt) {
     const w = getWeapon(this.local.weapon);
     this.local.fireCooldown = Math.max(0, this.local.fireCooldown - dt);
+    if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
+    if (this.boostCooldown > 0) this.boostCooldown = Math.max(0, this.boostCooldown - dt);
 
     if (!this.local.alive) {
+      this.autoScopeActive = false;
+      this.viewmodel.setVisible(false);
+      // Spectate the killer smoothly until respawn!
+      if (this.lastKiller) {
+        const kVis = this.visuals.get(this.lastKiller.id);
+        if (kVis) {
+          const tx = kVis.root.position.x;
+          const ty = kVis.root.position.y + 1.5;
+          const tz = kVis.root.position.z;
+          const yaw = kVis.root.rotation.y;
+          const camX = tx + Math.sin(yaw) * 4.2;
+          const camZ = tz + Math.cos(yaw) * 4.2;
+          this.camera.position.lerp(new THREE.Vector3(camX, ty + 1.15, camZ), Math.min(1, dt * 6));
+          this.camera.lookAt(tx, ty, tz);
+        }
+      }
       if (!this.online) {
         this.local.respawnTimer -= dt;
-        if (this.local.respawnTimer <= 0) this.respawnLocal(false);
+        if (this.local.respawnTimer <= 0) {
+          this.respawnLocal(false);
+          this.lastKiller = null;
+          this.viewmodel.setVisible(true);
+        }
       }
       return;
     }
@@ -1132,12 +1241,31 @@ export class GameEngine {
       }
     }
 
+    // Auto Scope / Auto Shoot (never aims through walls or at teammates)
+    let enemyInSights = false;
+    if (this.mode === 'playing' && (this.settings.autoShoot || this.settings.autoScope)) {
+      enemyInSights = this.findEnemyUnderCrosshair(w);
+      if (this.settings.autoScope && w.isScope && !this.local.reloading) {
+        this.autoScopeActive = enemyInSights;
+      } else {
+        this.autoScopeActive = false;
+      }
+      if (this.settings.autoShoot && enemyInSights && !this.local.reloading && this.local.fireCooldown <= 0) {
+        this.tryShoot();
+      }
+    } else {
+      this.autoScopeActive = false;
+    }
+
     const mv = this.input.getMovementInput();
-    const effectiveAds = mv.ads && !this.local.sprinting && !this.local.reloading;
+    const isBoost = this.boostTimer > 0;
+    const effectiveAds = (mv.ads || this.autoScopeActive) && !this.local.sprinting && !this.local.reloading && !isBoost;
     stepMovement(this.local, {
       ...mv,
+      forward: isBoost ? 1 : mv.forward,
+      sprint: isBoost ? true : mv.sprint,
       ads: effectiveAds,
-      moveSpeedMult: w.moveSpeedMult,
+      moveSpeedMult: isBoost ? (MOVE.BOOST_SPEED / MOVE.SPRINT_SPEED) : w.moveSpeedMult,
     }, dt, this.map);
 
     // Footsteps & landing audio
@@ -1167,9 +1295,10 @@ export class GameEngine {
     this.recoilYawOffset += (0 - this.recoilYawOffset) * Math.min(1, dt * w.recoilRecover);
     this.weaponSpread = Math.max(0, this.weaponSpread - dt * 0.14);
 
-    // Smooth camera FOV for ADS / sprint
+    // Smooth camera FOV for ADS / sprint / Fast-Move Boost kick
     let targetFov = this.settings.fov || 78;
     if (effectiveAds) targetFov = w.adsFov;
+    else if (this.boostTimer > 0) targetFov = Math.min(116, targetFov + 15);
     else if (this.local.sprinting) targetFov = Math.min(108, targetFov + 6);
     this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * w.adsSpeed);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
@@ -1239,7 +1368,36 @@ export class GameEngine {
 
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 1.9);
 
-    if (this.mode === 'menu') {
+    if (this.mode === 'intro') {
+      // 3-second cinematic flyover of the chosen map before SELECT CLASS
+      this.introTimer -= dt;
+      this.introAngle += dt * 0.42;
+      const dist = this.map.id === 'outpost' ? 25 : 19;
+      this.camera.fov = 58;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(
+        Math.sin(this.introAngle) * (this.map.isNight ? 4.5 : dist),
+        this.map.isNight ? 5.2 : 11.5,
+        this.map.isNight ? -18 + Math.cos(this.introAngle) * 6 : Math.cos(this.introAngle) * dist
+      );
+      this.camera.lookAt(0, this.map.isNight ? 2.4 : 1.5, 0);
+      this.updateOfflineSim(dt);
+      if (this.introTimer <= 0) {
+        this.finishIntro();
+      }
+    } else if (this.mode === 'class_select') {
+      // Gentle slow drift behind the blurred SELECT CLASS overlay
+      this.introAngle += dt * 0.12;
+      this.camera.fov = 58;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(
+        Math.sin(this.introAngle) * 4.5,
+        5.2,
+        this.map.isNight ? -18 + Math.cos(this.introAngle) * 3 : 22
+      );
+      this.camera.lookAt(0, this.map.isNight ? 2.4 : 1.5, 0);
+      this.updateOfflineSim(dt);
+    } else if (this.mode === 'menu') {
       // Frame the animated 3D soldier cleanly in center stage with the live arena behind
       this.menuOrbitAngle += dt * 0.1;
       const hero = this.ensureLobbyHero();
@@ -1318,8 +1476,13 @@ export class GameEngine {
       scoreLimit: this.scoreLimit,
       roomCode: this.roomCode,
       mapId: this.mapId,
+      mapName: this.map.name,
       online: this.online,
       pingMs: this.net.pingMs,
+      boostActive: this.boostTimer > 0,
+      boostCooldown: this.boostCooldown,
+      introTimer: Math.max(0, this.introTimer),
+      lastKiller: this.lastKiller,
       scoreboard: this.scoreboardData,
       winner: this.winner,
     });

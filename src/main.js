@@ -17,12 +17,22 @@ let hud = null;
 
 hud = new HudManager(uiRoot, settings, profile, {
   onPreviewMap: (mapId) => engine?.loadMap(mapId),
+  onStartIntro: (mapId) => engine?.startIntro(mapId),
+  onSkipIntro: () => engine?.finishIntro(),
   onJoin: (args) => engine?.joinMatch(args),
   onCancelConnect: () => engine?.cancelConnect(),
   onResume: () => engine?.resumeMatch(),
   onPause: () => engine?.pauseMatch(),
   onLeave: () => engine?.returnToMenu(),
   onSwitchWeapon: (w) => engine?.switchWeapon(w),
+  onRespawnNow: () => {
+    if (engine && !engine.online && !engine.local.alive) {
+      engine.respawnLocal(false);
+      engine.lastKiller = null;
+      engine.viewmodel.setVisible(true);
+    }
+  },
+  onTouchBoost: () => engine?.triggerBoost(),
   onSaveSettings: (s) => saveSettings(s),
   onSettingsChange: (s) => {
     saveSettings(s);
@@ -52,6 +62,7 @@ hud.setWeaponPreviews(previews);
 engine = new GameEngine(canvas, settings, {
   onHudUpdate: (state) => hud.update(state),
   onModeChange: (mode) => hud.setMode(mode),
+  onIntroDone: () => hud.openClassSelectAfterIntro(),
   onPauseChange: (paused) => hud.setPaused(paused),
   onScoreboard: (visible) => hud.setScoreboardVisible(visible),
   onHitMarker: (info) => hud.triggerHitMarker(info),

@@ -35,6 +35,7 @@ export class InputController {
       if (!this.enabled || wasDown) return;
 
       if (e.code === 'KeyR') this.cb.onReload?.();
+      else if (e.code === 'KeyF' || e.code === 'KeyE') this.cb.onBoost?.();
       else if (e.code === 'Digit1') this.cb.onSwitchWeapon?.('smg');
       else if (e.code === 'Digit2') this.cb.onSwitchWeapon?.('rifle');
       else if (e.code === 'Digit3') this.cb.onSwitchWeapon?.('sniper');

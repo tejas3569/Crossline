@@ -234,7 +234,8 @@ export class GameRoom {
     switch (msg.type) {
       case MSG.INPUT: {
         if (!e.alive) return;
-        const maxJumpDelta = 8;
+        // Allow normal sprint + 2s fast-move boost speed comfortably (~17.5 m/s) without false rejection
+        const maxJumpDelta = 14;
         if (
           typeof msg.x === 'number' &&
           typeof msg.y === 'number' &&
@@ -458,6 +459,7 @@ export class GameRoom {
           killerId: shooter.id,
           killerName: shooter.name,
           killerTeam: shooter.team,
+          killerHp: Math.max(0, Math.round(shooter.hp)),
           victimId: hitEntity.id,
           victimName: hitEntity.name,
           victimTeam: hitEntity.team,

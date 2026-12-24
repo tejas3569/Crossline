@@ -326,6 +326,121 @@ export function buildMapGroup(map, materialLib, lowGraphics = false) {
     const s3 = new THREE.Mesh(stripGeo, pinkStrip); s3.position.set(-8.92, 3.05, 10.5);
     const s4 = new THREE.Mesh(stripGeo, cyanStrip); s4.position.set(8.92, 3.05, 10.5);
     group.add(s1, s2, s3, s4);
+
+    // Glowing vending machines along shopfronts & side alleys
+    const makeVendingMachine = (x, z, ry, bodyColor, glowColor) => {
+      const vm = new THREE.Group();
+      const bodyGeo = new THREE.BoxGeometry(1.15, 2.05, 0.85);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.42, metalness: 0.55 });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.y = 1.025;
+      body.castShadow = !lowGraphics;
+      body.receiveShadow = true;
+      vm.add(body);
+
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 192;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0e1622';
+      ctx.fillRect(0, 0, 128, 192);
+      const rowColors = ['#35e8ff', '#ff5ea8', '#ffb833', '#4dffb8'];
+      for (let r = 0; r < 4; r++) {
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(10, 14 + r * 36, 108, 28);
+        for (let col = 0; col < 4; col++) {
+          ctx.fillStyle = rowColors[(r + col) % rowColors.length];
+          ctx.fillRect(16 + col * 25, 19 + r * 36, 18, 20);
+        }
+      }
+      ctx.fillStyle = '#060a10';
+      ctx.fillRect(14, 158, 100, 22);
+      const screenTex = new THREE.CanvasTexture(c);
+      screenTex.colorSpace = THREE.SRGBColorSpace;
+      const screenGeo = new THREE.PlaneGeometry(0.92, 1.48);
+      const screenMat = new THREE.MeshBasicMaterial({ map: screenTex });
+      const screen = new THREE.Mesh(screenGeo, screenMat);
+      screen.position.set(0, 1.12, 0.432);
+      vm.add(screen);
+
+      const trimGeo = new THREE.BoxGeometry(1.18, 0.08, 0.88);
+      const trimMat = new THREE.MeshBasicMaterial({ color: glowColor });
+      const trim = new THREE.Mesh(trimGeo, trimMat);
+      trim.position.y = 2.02;
+      vm.add(trim);
+
+      vm.position.set(x, 0, z);
+      vm.rotation.y = ry;
+      group.add(vm);
+      geometries.push(bodyGeo, screenGeo, trimGeo);
+      extraDisposables.push(bodyMat, screenTex, screenMat, trimMat);
+    };
+
+    makeVendingMachine(-8.45, -14.2, Math.PI / 2, 0x1c2838, 0x35e8ff);
+    makeVendingMachine(8.45, -14.2, -Math.PI / 2, 0x381c2c, 0xff4fa3);
+    makeVendingMachine(-8.45, 14.2, Math.PI / 2, 0x2f2518, 0xffae42);
+    makeVendingMachine(20.6, -12.0, -Math.PI / 2, 0x1b2e2a, 0x4dffb8);
+
+    // Parked bicycles leaning neatly near shopfronts
+    const bikeMat = new THREE.MeshStandardMaterial({ color: 0x3a4858, roughness: 0.42, metalness: 0.78 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x181a1e, roughness: 0.92 });
+    const wheelGeo = new THREE.TorusGeometry(0.32, 0.04, 6, 14);
+    const tubeGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
+    const barGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.44, 6);
+    const seatGeo = new THREE.BoxGeometry(0.14, 0.05, 0.24);
+    geometries.push(wheelGeo, tubeGeo, barGeo, seatGeo);
+    extraDisposables.push(bikeMat, tireMat);
+
+    const addBicycle = (x, z, ry, lean = 0.12) => {
+      const bk = new THREE.Group();
+      const w1 = new THREE.Mesh(wheelGeo, tireMat); w1.position.set(-0.48, 0.34, 0);
+      const w2 = new THREE.Mesh(wheelGeo, tireMat); w2.position.set(0.48, 0.34, 0);
+      const f1 = new THREE.Mesh(tubeGeo, bikeMat); f1.position.set(0, 0.62, 0); f1.rotation.z = Math.PI / 2;
+      const f2 = new THREE.Mesh(tubeGeo, bikeMat); f2.position.set(-0.26, 0.56, 0); f2.rotation.z = 0.52;
+      const f3 = new THREE.Mesh(tubeGeo, bikeMat); f3.position.set(0.28, 0.56, 0); f3.rotation.z = -0.35;
+      const bar = new THREE.Mesh(barGeo, bikeMat); bar.position.set(0.36, 0.92, 0); bar.rotation.x = Math.PI / 2;
+      const seat = new THREE.Mesh(seatGeo, tireMat); seat.position.set(-0.24, 0.86, 0);
+      bk.add(w1, w2, f1, f2, f3, bar, seat);
+      bk.position.set(x, 0, z);
+      bk.rotation.y = ry;
+      bk.rotation.z = lean;
+      group.add(bk);
+    };
+
+    addBicycle(-8.35, -7.2, Math.PI / 2 + 0.08, -0.14);
+    addBicycle(8.35, 7.6, -Math.PI / 2 - 0.1, 0.14);
+    addBicycle(-20.6, 12.2, Math.PI / 2, -0.12);
+
+    // Wall-mounted AC units & alley overhead lantern cables
+    const acGeo = new THREE.BoxGeometry(0.95, 0.62, 0.52);
+    const acMat = new THREE.MeshStandardMaterial({ color: 0x5c6470, roughness: 0.72, metalness: 0.35 });
+    const cableGeo = new THREE.CylinderGeometry(0.018, 0.018, 12.4, 5);
+    cableGeo.rotateZ(Math.PI / 2);
+    const cableMat = new THREE.MeshBasicMaterial({ color: 0x161922 });
+    geometries.push(acGeo, cableGeo);
+    extraDisposables.push(acMat, cableMat);
+
+    for (const cz of [-12, -6, 6, 12]) {
+      const cable = new THREE.Mesh(cableGeo, cableMat);
+      cable.position.set(0, 4.7, cz);
+      group.add(cable);
+    }
+    for (const [ax, ay, az] of [[-8.9, 3.8, -13.5], [8.9, 4.1, -7.2], [-8.9, 3.9, 7.4], [8.9, 3.8, 13.5]]) {
+      const ac = new THREE.Mesh(acGeo, acMat);
+      ac.position.set(ax, ay, az);
+      group.add(ac);
+    }
+
+    // Traffic cones for street storytelling near barriers
+    const coneGeo = new THREE.ConeGeometry(0.18, 0.52, 8);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6a21, roughness: 0.65 });
+    geometries.push(coneGeo);
+    extraDisposables.push(coneMat);
+    for (const [cx, cz] of [[-4.4, -14.5], [4.4, 14.5], [-1.8, -1.6], [1.8, 1.6]]) {
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(cx, 0.26, cz);
+      group.add(cone);
+    }
   }
 
   return {

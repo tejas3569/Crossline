@@ -1,0 +1,11 @@
+{
+  "name": "CROSSLINE",
+  "short_name": "CROSSLINE",
+  "description": "Fast browser multiplayer Team Deathmatch FPS for mobile and desktop.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d1218",
+  "theme_color": "#0d1218",
+  "icons": []
+}

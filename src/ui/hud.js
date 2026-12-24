@@ -19,6 +19,7 @@ const SVG_ICONS = {
   jump: `<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 3.5l7.5 7.5h-4.3v3.2H8.8V11H4.5L12 3.5z"/><rect x="8.8" y="15.6" width="6.4" height="2" rx="0.6"/><rect x="8.8" y="18.8" width="6.4" height="1.8" rx="0.6"/></svg>`,
   crouch: `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><circle cx="13.5" cy="5.5" r="2.2"/><path d="M11.6 9.1c.9-.7 2.2-.6 3 .2l2.1 2.2 2.4-.9c.6-.2 1.2.1 1.4.7.2.6-.1 1.2-.7 1.4l-3.2 1.2c-.4.2-.9.1-1.3-.3l-1-1.1-1.6 2.1 2.6 2.1c.5.4.6 1.1.2 1.6l-1.9 2.4c-.4.5-1.1.6-1.6.2-.5-.4-.6-1.1-.2-1.6l1.2-1.5-2.9-2.2-2.7 2.4c-.5.4-1.2.4-1.6-.1s-.4-1.2.1-1.6l3.9-3.4c.1-.1.2-.2.3-.3l1.7-2.6-1.9.4c-.6.1-1.2-.3-1.3-.9-.1-.6.3-1.2.9-1.3l3.1-.6z"/></svg>`,
   reload: `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.5 11.5A7.6 7.6 0 0117.7 6.8M17.7 6.8V3.5M17.7 6.8h-3.3"/><path d="M19.5 12.5A7.6 7.6 0 016.3 17.2M6.3 17.2v3.3M6.3 17.2h3.3"/><line x1="9.5" y1="14.5" x2="11.5" y2="9.5" stroke-width="1.8"/><line x1="12.5" y1="14.5" x2="14.5" y2="9.5" stroke-width="1.8"/></svg>`,
+  boost: `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" width="20" height="20" fill="#46d958"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/></svg>`,
   bullets3: `<svg viewBox="0 0 36 22" width="30" height="18" fill="#e8b83a"><path d="M8 2L3 20h4L12 2zM19 2L14 20h4L23 2zM30 2L25 20h4L34 2z"/></svg>`,
   gunSmg: `<svg viewBox="0 0 38 16" width="24" height="10" fill="currentColor"><path d="M2 7h9V5h13v2h10v2H24v1h-5l-1 4h-2.5l1-4H9l-3 3H2z"/></svg>`,
@@ -60,6 +61,7 @@ export class HudManager {
     this.layoutEditMode = false;
     this.touchLayout = loadTouchLayout();
     this.weaponPreviews = {};
+    this.deferredInstallPrompt = null;
     this.hitTimer = null;
     this.toastTimer = null;
     this.scoreboardHeld = false;
@@ -67,6 +69,11 @@ export class HudManager {
     this.statusText = 'Ready';
     this.isTouch = isTouchDevice();
     this.prevHud = {};
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredInstallPrompt = e;
+    });
 
     const params = new URLSearchParams(window.location.search);
     const urlRoom = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
@@ -203,7 +210,17 @@ export class HudManager {
         </section>
       </div>
 
-      <!-- ===== SELECT CLASS (5 weapons with 3D gun previews, tap equips & starts!) ===== -->
+      <!-- ===== 3-SECOND MATCH INTRO OVERLAY ===== -->
+      <div id="intro-overlay" class="intro-overlay hidden">
+        <div class="intro-content">
+          <div class="intro-mode">TEAM DEATHMATCH</div>
+          <h1 id="intro-map-name" class="intro-map">OUTPOST</h1>
+          <div class="intro-bar"><div id="intro-bar-fill" class="intro-bar-fill"></div></div>
+          <button id="btn-intro-skip" class="btn btn-dark btn-sm" type="button" style="margin-top:12px;">SKIP</button>
+        </div>
+      </div>
+
+      <!-- ===== SELECT CLASS (5 cards over blurred map, rendered from same 3D models!) ===== -->
       <div id="class-overlay" class="modal-overlay hidden">
         <div class="class-screen">
           <div class="class-header">
@@ -264,9 +281,17 @@ export class HudManager {
         </div>
       </div>
 
+      <!-- ===== PORTRAIT / IOS INSTALL HINT ===== -->
+      <div id="rotate-overlay" class="rotate-banner hidden">
+        <span>Rotate sideways for best landscape play</span>
+        <button id="btn-a2hs" class="btn btn-amber btn-sm" type="button">ADD TO HOME</button>
+        <button id="btn-rotate-ok" class="btn btn-dark btn-sm" type="button">OK</button>
+      </div>
+
       <!-- ===== MATCH HUD ===== -->
       <div id="hud-layer" class="hud-layer hidden">
         <div id="damage-vignette" class="damage-vignette"></div>
+        <div id="boost-vignette" class="boost-vignette"></div>
 
         <div id="scope-overlay" class="scope-overlay hidden">
           <div class="scope-h"></div>
@@ -323,9 +348,37 @@ export class HudManager {
           </div>
         </div>
 
-        <div id="respawn-banner" class="center-banner hidden">
-          <div class="banner-title">ELIMINATED</div>
-          <div id="respawn-sub" class="banner-sub">Respawning in 3.0s</div>
+        <!-- Death Screen: Eliminated By + killer HP + current gun card + working buttons -->
+        <div id="respawn-banner" class="death-overlay hidden">
+          <div class="death-card">
+            <div class="death-eyebrow">ELIMINATED BY</div>
+            <div class="death-killer-row">
+              <span id="death-killer-name" class="death-killer-name">ENEMY</span>
+              <span id="death-killer-team" class="death-team-badge red">RED</span>
+            </div>
+            <div class="death-hp-track"><div id="death-killer-hp-fill" class="death-hp-fill" style="width:100%"></div></div>
+            <div id="death-killer-hp-text" class="death-hp-text">HP 100</div>
+
+            <div class="death-gun-card">
+              <img id="death-gun-img" alt="Current Gun" class="death-gun-img" />
+              <div>
+                <div id="death-gun-name" class="death-gun-name">Assault Rifle</div>
+                <div id="death-gun-meta" class="death-gun-meta">Ammo: 30</div>
+              </div>
+            </div>
+
+            <div class="death-actions">
+              <button id="btn-death-respawn" class="btn btn-amber" type="button">RESPAWN (3.0s)</button>
+              <div class="row-2">
+                <button id="btn-death-class" class="btn btn-dark btn-sm" type="button">CHANGE CLASS</button>
+                <button id="btn-death-board" class="btn btn-dark btn-sm" type="button">SCOREBOARD</button>
+              </div>
+              <div class="row-2">
+                <button id="btn-death-settings" class="btn btn-dark btn-sm" type="button">SETTINGS</button>
+                <button id="btn-death-pause" class="btn btn-dark btn-sm" type="button">PAUSE</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="winner-banner" class="center-banner hidden">
@@ -361,6 +414,7 @@ export class HudManager {
           <button id="t-btn-jump" class="touch-btn jump" data-layout-id="jump" type="button" aria-label="Jump">${SVG_ICONS.jump}</button>
           <button id="t-btn-crouch" class="touch-btn crouch" data-layout-id="crouch" type="button" aria-label="Crouch">${SVG_ICONS.crouch}</button>
           <button id="t-btn-reload" class="touch-btn reload" data-layout-id="reload" type="button" aria-label="Reload">${SVG_ICONS.reload}</button>
+          <button id="t-btn-boost" class="touch-btn boost" data-layout-id="boost" type="button" aria-label="Boost"><span id="boost-icon">${SVG_ICONS.boost}</span><span id="boost-cd" class="boost-cd hidden">5</span></button>
 
           <div id="layout-editor-bar" class="layout-editor-bar hidden">
             <span>Drag buttons to reposition</span>
@@ -406,6 +460,14 @@ export class HudManager {
             <input id="set-fps" type="checkbox" ${this.settings.showFps ? 'checked' : ''} />
           </div>
           <div class="setting-row">
+            <span>Auto Shoot (enemy in crosshair)</span>
+            <input id="set-auto-shoot" type="checkbox" ${this.settings.autoShoot ? 'checked' : ''} />
+          </div>
+          <div class="setting-row">
+            <span>Auto Scope (scoped guns)</span>
+            <input id="set-auto-scope" type="checkbox" ${this.settings.autoScope ? 'checked' : ''} />
+          </div>
+          <div class="setting-row">
             <span>Button Layout</span>
             <button id="btn-open-layout" class="btn btn-dark btn-sm" type="button">CUSTOMIZE</button>
           </div>
@@ -424,6 +486,10 @@ export class HudManager {
       hud: q('hud-layer'),
       pause: q('pause-overlay'),
       settings: q('settings-overlay'),
+      introOverlay: q('intro-overlay'),
+      introMapName: q('intro-map-name'),
+      introBarFill: q('intro-bar-fill'),
+      rotateOverlay: q('rotate-overlay'),
       classOverlay: q('class-overlay'),
       privateOverlay: q('private-overlay'),
       logoutOverlay: q('logout-overlay'),
@@ -471,6 +537,10 @@ export class HudManager {
       chRight: q('ch-right'),
       hitmarker: q('hitmarker'),
       damageDir: q('damage-dir'),
+      boostVignette: q('boost-vignette'),
+      boostBtn: q('t-btn-boost'),
+      boostIcon: q('boost-icon'),
+      boostCd: q('boost-cd'),
       scope: q('scope-overlay'),
       vignette: q('damage-vignette'),
       hpPanel: q('hp-panel'),
@@ -479,7 +549,14 @@ export class HudManager {
       ammo: q('hud-ammo'),
       reserve: q('hud-reserve'),
       respawnBanner: q('respawn-banner'),
-      respawnSub: q('respawn-sub'),
+      deathKillerName: q('death-killer-name'),
+      deathKillerTeam: q('death-killer-team'),
+      deathKillerHpFill: q('death-killer-hp-fill'),
+      deathKillerHpText: q('death-killer-hp-text'),
+      deathGunImg: q('death-gun-img'),
+      deathGunName: q('death-gun-name'),
+      deathGunMeta: q('death-gun-meta'),
+      btnDeathRespawn: q('btn-death-respawn'),
       winnerBanner: q('winner-banner'),
       winnerTitle: q('winner-title'),
       winnerSub: q('winner-sub'),
@@ -539,11 +616,43 @@ export class HudManager {
       this.refreshTasks();
     });
 
-    // PLAY -> Class Select -> Public match
+    // PLAY -> Fullscreen + Landscape Lock + 3s Match Intro -> Class Select -> Public match
     document.getElementById('btn-play').addEventListener('click', () => {
       this.stopQueue();
+      this.tryFullscreenLandscape();
       this.pendingJoinMode = { roomCode: 'PUBLIC', offline: false };
-      this.el.classOverlay.classList.remove('hidden');
+      this.cb.onStartIntro?.(this.selectedMap);
+    });
+
+    // Intro SKIP button
+    document.getElementById('btn-intro-skip').addEventListener('click', () => {
+      this.cb.onSkipIntro?.();
+    });
+
+    // Portrait rotate / Add to Home Screen buttons
+    let rotateDismissed = false;
+    const checkPortrait = () => {
+      if (!this.isTouch || rotateDismissed) {
+        this.el.rotateOverlay?.classList.add('hidden');
+        return;
+      }
+      const isPortrait = window.innerHeight > window.innerWidth;
+      this.el.rotateOverlay?.classList.toggle('hidden', !isPortrait);
+    };
+    window.addEventListener('resize', checkPortrait);
+    checkPortrait();
+    document.getElementById('btn-rotate-ok').addEventListener('click', () => {
+      rotateDismissed = true;
+      this.el.rotateOverlay.classList.add('hidden');
+    });
+    document.getElementById('btn-a2hs').addEventListener('click', async () => {
+      if (this.deferredInstallPrompt) {
+        this.deferredInstallPrompt.prompt();
+        await this.deferredInstallPrompt.userChoice.catch(() => {});
+        this.deferredInstallPrompt = null;
+      } else {
+        this.showToast('iPhone: tap Share -> Add to Home Screen');
+      }
     });
 
     // QUEUE -> search timer + Cancel -> Class Select & join
@@ -658,6 +767,20 @@ export class HudManager {
       this.cb.onLogout?.();
     });
 
+    // Death screen working buttons (Respawn, Change Class, Scoreboard, Settings, Pause)
+    document.getElementById('btn-death-respawn').addEventListener('click', () => {
+      this.cb.onRespawnNow?.();
+    });
+    document.getElementById('btn-death-class').addEventListener('click', () => {
+      this.pendingJoinMode = null;
+      this.el.classOverlay.classList.remove('hidden');
+    });
+    document.getElementById('btn-death-board').addEventListener('click', () => {
+      this.scoreboardHeld = !this.scoreboardHeld;
+    });
+    document.getElementById('btn-death-settings').addEventListener('click', () => this.toggleSettings(true));
+    document.getElementById('btn-death-pause').addEventListener('click', () => this.cb.onPause?.());
+
     // Pause menu (Resume, Settings, Leave + Change Class)
     document.getElementById('btn-hud-pause').addEventListener('click', () => this.cb.onPause?.());
     document.getElementById('btn-hud-pause').addEventListener('touchstart', (e) => {
@@ -688,6 +811,14 @@ export class HudManager {
     document.getElementById('btn-gfx-high').addEventListener('click', () => this.setGraphics(false));
     document.getElementById('set-fps').addEventListener('change', (e) => {
       this.settings.showFps = e.target.checked;
+      this.cb.onSettingsChange?.(this.settings);
+    });
+    document.getElementById('set-auto-shoot').addEventListener('change', (e) => {
+      this.settings.autoShoot = e.target.checked;
+      this.cb.onSettingsChange?.(this.settings);
+    });
+    document.getElementById('set-auto-scope').addEventListener('change', (e) => {
+      this.settings.autoScope = e.target.checked;
       this.cb.onSettingsChange?.(this.settings);
     });
     document.getElementById('btn-open-layout').addEventListener('click', () => this.enterLayoutEditor());
@@ -984,6 +1115,17 @@ export class HudManager {
       e.preventDefault();
       this.cb.onTouchReload?.();
     }, { passive: false });
+
+    // Fast-Move Boost (tap once -> 2s forward boost + cooldown!)
+    document.getElementById('t-btn-boost')?.addEventListener('touchstart', (e) => {
+      if (this.layoutEditMode) return;
+      e.preventDefault();
+      this.cb.onTouchBoost?.();
+    }, { passive: false });
+    document.getElementById('t-btn-boost')?.addEventListener('click', () => {
+      if (this.layoutEditMode) return;
+      this.cb.onTouchBoost?.();
+    });
   }
 
   // ---- Custom touch button layout editor ----
@@ -1113,9 +1255,32 @@ export class HudManager {
     if (!open) this.cb.onSaveSettings?.(this.settings);
   }
 
+  tryFullscreenLandscape() {
+    try {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) {
+        const res = req.call(el);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+      if (screen.orientation?.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {
+      // iPhone Safari & some browsers disallow programmatic lock — portrait fallback handles it cleanly
+    }
+  }
+
+  openClassSelectAfterIntro() {
+    this.el.introOverlay.classList.add('hidden');
+    this.el.menu.classList.add('hidden');
+    this.el.classOverlay.classList.remove('hidden');
+  }
+
   setMode(mode) {
     this.el.menu.classList.toggle('hidden', mode !== 'menu');
-    this.el.hud.classList.toggle('hidden', mode === 'menu');
+    this.el.introOverlay.classList.toggle('hidden', mode !== 'intro');
+    this.el.hud.classList.toggle('hidden', mode === 'menu' || mode === 'intro');
     if (mode === 'menu') {
       this.el.pause.classList.add('hidden');
       this.el.classOverlay.classList.add('hidden');
@@ -1209,8 +1374,30 @@ export class HudManager {
   }
 
   update(state) {
+    if (state.mode === 'intro') {
+      this.el.introMapName.textContent = state.mapName || state.mapId.toUpperCase();
+      const pct = Math.max(0, Math.min(100, ((3.0 - (state.introTimer || 0)) / 3.0) * 100));
+      this.el.introBarFill.style.width = `${pct}%`;
+      return;
+    }
     if (state.mode === 'menu' && !this.layoutEditMode) return;
+    if (state.mode === 'class_select') return;
     const p = this.prevHud;
+
+    // Fast-Move Boost visual state & cooldown
+    const bCd = Math.ceil(state.boostCooldown || 0);
+    const bKey = `${state.boostActive}|${bCd}`;
+    if (p.bKey !== bKey) {
+      this.el.boostVignette?.classList.toggle('active', Boolean(state.boostActive));
+      this.el.boostBtn?.classList.toggle('active', Boolean(state.boostActive));
+      this.el.boostBtn?.classList.toggle('cooling', !state.boostActive && bCd > 0);
+      if (this.el.boostCd && this.el.boostIcon) {
+        this.el.boostCd.classList.toggle('hidden', state.boostActive || bCd <= 0);
+        this.el.boostIcon.classList.toggle('hidden', !state.boostActive && bCd > 0);
+        if (bCd > 0) this.el.boostCd.textContent = String(bCd);
+      }
+      p.bKey = bKey;
+    }
 
     const showFps = Boolean(this.settings.showFps);
     if (p.showFps !== showFps) { this.el.fps.classList.toggle('hidden', !showFps); p.showFps = showFps; }
@@ -1266,10 +1453,32 @@ export class HudManager {
     }
 
     const showRespawn = !state.alive && !state.winner;
-    if (p.showRespawn !== showRespawn) { this.el.respawnBanner.classList.toggle('hidden', !showRespawn); p.showRespawn = showRespawn; }
+    if (p.showRespawn !== showRespawn) {
+      this.el.respawnBanner.classList.toggle('hidden', !showRespawn);
+      p.showRespawn = showRespawn;
+      if (showRespawn) {
+        const w = getWeapon(state.weaponId);
+        if (this.weaponPreviews[state.weaponId]) this.el.deathGunImg.src = this.weaponPreviews[state.weaponId];
+        this.el.deathGunName.textContent = w.label;
+        this.el.deathGunMeta.textContent = `Range: ${w.rangeLabel} · Ammo: ${w.magSize}`;
+      }
+    }
     if (showRespawn) {
+      const k = state.lastKiller || { name: 'ENEMY', team: 'red', hp: 100 };
+      const kKey = `${k.name}|${k.team}|${k.hp}`;
+      if (p.kKey !== kKey) {
+        this.el.deathKillerName.textContent = k.name;
+        this.el.deathKillerTeam.textContent = (k.team || 'red').toUpperCase();
+        this.el.deathKillerTeam.className = `death-team-badge ${k.team === 'blue' ? 'blue' : 'red'}`;
+        this.el.deathKillerHpFill.style.width = `${Math.max(0, Math.min(100, k.hp))}%`;
+        this.el.deathKillerHpText.textContent = `HP ${Math.max(0, Math.round(k.hp))}`;
+        p.kKey = kKey;
+      }
       const rs = state.respawnTimer.toFixed(1);
-      if (p.rs !== rs) { this.el.respawnSub.textContent = `Respawning in ${rs}s`; p.rs = rs; }
+      if (p.rs !== rs) {
+        this.el.btnDeathRespawn.textContent = state.respawnTimer > 0.05 ? `RESPAWN (${rs}s)` : 'RESPAWN';
+        p.rs = rs;
+      }
     }
 
     const hasWin = Boolean(state.winner);
