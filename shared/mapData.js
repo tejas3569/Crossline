@@ -244,6 +244,104 @@ export const MAPS = {
       { x: 0, y: 0, z: 23 },
     ],
   },
+
+  alley: {
+    id: 'alley',
+    name: 'NEON ALLEY',
+    subtitle: 'Night-time lantern alley with balconies & side routes',
+    size: 56,
+    halfSize: 28,
+    isNight: true,
+    ambientFogColor: 0x0e1424,
+    fogNear: 16,
+    fogFar: 66,
+    sunDirection: { x: -24, y: 42, z: 18 },
+    sunColor: 0x9bc0ff,
+    sunIntensity: 1.35,
+    hemiSky: 0x4d77b8,
+    hemiGround: 0x4a3122,
+    hemiIntensity: 1.35,
+    floorMat: 'concreteFloor',
+    boxes: [
+      // Perimeter walls (tall city facades enclosing the night alley)
+      box(0, 0, -28.5, 58, 12.0, 1.0, 'wallDark'),
+      box(0, 0, 28.5, 58, 12.0, 1.0, 'wallDark'),
+      box(-28.5, 0, 0, 1.0, 12.0, 58, 'wallDark'),
+      box(28.5, 0, 0, 1.0, 12.0, 58, 'wallDark'),
+
+      // Central main alley buildings creating narrow neon canyon + side flank lanes!
+      // West shopfront block (split by side archway)
+      box(-14.5, 0, -10.5, 11, 9.5, 11, 'wallDark'),
+      box(-14.5, 0, 10.5, 11, 9.5, 11, 'wallDark'),
+      // East shopfront block (split by side archway)
+      box(14.5, 0, -10.5, 11, 9.5, 11, 'wallDark'),
+      box(14.5, 0, 10.5, 11, 9.5, 11, 'wallDark'),
+
+      // Elevated side balconies overlooking the main alley
+      box(-7.5, 0, 0, 3.0, 2.8, 9.6, 'concreteDark'),
+      box(-6.15, 2.8, 0, 0.4, 1.05, 6.2, 'metalDark'),
+      box(7.5, 0, 0, 3.0, 2.8, 9.6, 'concreteDark'),
+      box(6.15, 2.8, 0, 0.4, 1.05, 6.2, 'metalDark'),
+
+      // Overhead covered skybridge walkway connecting upper balconies visually
+      box(0, 5.6, -9.0, 18, 0.9, 2.4, 'metalDark'),
+      box(0, 5.6, 9.0, 18, 0.9, 2.4, 'metalDark'),
+
+      // Low street cover barriers & stacked market crates in the main lane
+      box(-2.8, 0, -14.5, 2.6, 1.25, 0.9, 'concreteDark'),
+      box(2.8, 0, 14.5, 2.6, 1.25, 0.9, 'concreteDark'),
+      box(0, 0, 0, 2.4, 1.35, 2.4, 'crate'),
+      box(-4.2, 0, -5.8, 1.9, 1.25, 1.9, 'crate'),
+      box(4.2, 0, 5.8, 1.9, 1.25, 1.9, 'crate'),
+
+      // Cover inside outer flank routes (West x=-24, East x=+24)
+      box(-23.8, 0, -6.5, 2.4, 1.35, 2.4, 'crate'),
+      box(-23.8, 0, 6.5, 2.4, 1.35, 2.4, 'crate'),
+      box(23.8, 0, -6.5, 2.4, 1.35, 2.4, 'crate'),
+      box(23.8, 0, 6.5, 2.4, 1.35, 2.4, 'crate'),
+
+      // North & South spawn shutters / sightline blockers
+      box(-6.0, 0, -21.5, 4.6, 2.4, 0.9, 'containerBlue'),
+      box(6.0, 0, 21.5, 4.6, 2.4, 0.9, 'containerOrange'),
+    ],
+    ramps: [
+      // Ramps onto West balcony from North & South central lanes
+      ramp(-7.5, -7.8, 2.8, 6.0, 0, 2.8, '+z', 'metal'),
+      ramp(-7.5, 7.8, 2.8, 6.0, 0, 2.8, '-z', 'metal'),
+      // Ramps onto East balcony
+      ramp(7.5, -7.8, 2.8, 6.0, 0, 2.8, '+z', 'metal'),
+      ramp(7.5, 7.8, 2.8, 6.0, 0, 2.8, '-z', 'metal'),
+    ],
+    spawns: [
+      // Open main neon alley lanes (facing directly toward lanterns & neon signs!)
+      { x: 0, y: 0, z: -22, yaw: Math.PI, team: 'blue' },
+      { x: -3.5, y: 0, z: -20, yaw: Math.PI, team: 'blue' },
+      { x: 3.5, y: 0, z: -20, yaw: Math.PI, team: 'blue' },
+      { x: -24, y: 0, z: -15, yaw: Math.PI, team: 'blue' },
+      { x: 24, y: 0, z: -15, yaw: Math.PI, team: 'blue' },
+      { x: 0, y: 0, z: 22, yaw: 0, team: 'red' },
+      { x: -3.5, y: 0, z: 20, yaw: 0, team: 'red' },
+      { x: 3.5, y: 0, z: 20, yaw: 0, team: 'red' },
+      { x: -24, y: 0, z: 15, yaw: 0, team: 'red' },
+      { x: 24, y: 0, z: 15, yaw: 0, team: 'red' },
+    ],
+    botWaypoints: [
+      { x: 0, y: 0, z: -18 },
+      { x: 0, y: 0, z: -8 },
+      { x: 0, y: 0, z: 8 },
+      { x: 0, y: 0, z: 18 },
+      { x: -2.8, y: 0, z: 0 },
+      { x: 2.8, y: 0, z: 0 },
+      { x: -7.5, y: 2.8, z: 0 },
+      { x: 7.5, y: 2.8, z: 0 },
+      { x: -23.5, y: 0, z: 0 },
+      { x: 23.5, y: 0, z: 0 },
+      { x: -23.5, y: 0, z: -14 },
+      { x: -23.5, y: 0, z: 14 },
+      { x: 23.5, y: 0, z: -14 },
+      { x: 23.5, y: 0, z: 14 },
+    ],
+  },
 };
 
 export const MAP_LIST = Object.values(MAPS).map((m) => ({

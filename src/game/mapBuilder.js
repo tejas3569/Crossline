@@ -206,7 +206,7 @@ export function buildMapGroup(map, materialLib, lowGraphics = false) {
 
   // Subtle distant silhouette towers outside perimeter for rich horizon depth
   const towerMat = new THREE.MeshStandardMaterial({
-    color: map.id === 'outpost' ? 0x9b8a76 : 0x5c6873,
+    color: map.isNight ? 0x161d2e : map.id === 'outpost' ? 0x9b8a76 : 0x5c6873,
     roughness: 0.95,
     metalness: 0.05,
   });
@@ -228,10 +228,111 @@ export function buildMapGroup(map, materialLib, lowGraphics = false) {
     geometries.push(tGeo);
   }
 
+  // Night-time Neon Alley decorations (lanterns, original neon signs, shop shutters, glowing storefronts)
+  const extraDisposables = [];
+  if (map.isNight) {
+    const lanternGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.56, 10);
+    const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffaa3b });
+    const lanternCapGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.08, 8);
+    const lanternCapMat = new THREE.MeshBasicMaterial({ color: 0x2a1408 });
+    geometries.push(lanternGeo, lanternCapGeo);
+    extraDisposables.push(lanternMat, lanternCapMat);
+
+    const lanternPositions = [
+      [-6.2, 4.4, -12], [6.2, 4.4, -12],
+      [-6.2, 4.4, -6], [6.2, 4.4, -6],
+      [-6.2, 4.4, 6], [6.2, 4.4, 6],
+      [-6.2, 4.4, 12], [6.2, 4.4, 12],
+      [-19.5, 4.1, 0], [19.5, 4.1, 0],
+    ];
+    for (const [lx, ly, lz] of lanternPositions) {
+      const lMesh = new THREE.Mesh(lanternGeo, lanternMat);
+      lMesh.position.set(lx, ly, lz);
+      const top = new THREE.Mesh(lanternCapGeo, lanternCapMat);
+      top.position.set(lx, ly + 0.3, lz);
+      group.add(lMesh, top);
+    }
+
+    // Two lightweight warm point lights along the main alley (High graphics only)
+    if (!lowGraphics) {
+      const warmL1 = new THREE.PointLight(0xffa43d, 16, 22, 1.8);
+      warmL1.position.set(0, 4.8, -8);
+      const warmL2 = new THREE.PointLight(0x3ad6ff, 14, 22, 1.8);
+      warmL2.position.set(0, 4.8, 8);
+      group.add(warmL1, warmL2);
+    }
+
+    // Original canvas neon signs (zero external assets!)
+    const makeNeonSign = (label, colorHex, bgHex, w, h, x, y, z, ry = 0) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bgHex;
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = colorHex;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, 240, 112);
+      ctx.font = '800 34px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = colorHex;
+      ctx.fillText(label, 128, 66);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshBasicMaterial({ map: tex });
+      const geo = new THREE.PlaneGeometry(w, h);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = ry;
+      group.add(mesh);
+      geometries.push(geo);
+      extraDisposables.push(tex, mat);
+    };
+
+    makeNeonSign('NOODLE LAB', '#35e8ff', '#071c28', 3.4, 1.5, -8.85, 5.2, -10.5, Math.PI / 2);
+    makeNeonSign('NIGHT ARCADE', '#ff4fa3', '#23081a', 3.6, 1.5, 8.85, 5.0, -10.5, -Math.PI / 2);
+    makeNeonSign('CYBER MART', '#ffb833', '#241806', 3.4, 1.5, -8.85, 5.2, 10.5, Math.PI / 2);
+    makeNeonSign('RAMEN 24H', '#4dffb8', '#062019', 3.4, 1.5, 8.85, 5.0, 10.5, -Math.PI / 2);
+    makeNeonSign('CROSSLINE', '#ffae42', '#17120c', 5.2, 2.0, 0, 7.6, -27.8, 0);
+    makeNeonSign('EXIT 04', '#35e8ff', '#081b28', 4.6, 1.8, 0, 7.6, 27.8, Math.PI);
+
+    // Corrugated shop shutters along ground level
+    const shutterGeo = new THREE.PlaneGeometry(4.4, 2.6);
+    const shutterMat = new THREE.MeshStandardMaterial({ color: 0x3b4454, roughness: 0.55, metalness: 0.72 });
+    geometries.push(shutterGeo);
+    extraDisposables.push(shutterMat);
+    const shutters = [
+      [-8.95, 1.35, -10.5, Math.PI / 2],
+      [8.95, 1.35, -10.5, -Math.PI / 2],
+      [-8.95, 1.35, 10.5, Math.PI / 2],
+      [8.95, 1.35, 10.5, -Math.PI / 2],
+    ];
+    for (const [sx, sy, sz, ry] of shutters) {
+      const sh = new THREE.Mesh(shutterGeo, shutterMat);
+      sh.position.set(sx, sy, sz);
+      sh.rotation.y = ry;
+      group.add(sh);
+    }
+
+    // Subtle glowing storefront strips
+    const stripGeo = new THREE.BoxGeometry(0.18, 0.22, 9.0);
+    const cyanStrip = new THREE.MeshBasicMaterial({ color: 0x2de0ff });
+    const pinkStrip = new THREE.MeshBasicMaterial({ color: 0xff4fa3 });
+    geometries.push(stripGeo);
+    extraDisposables.push(cyanStrip, pinkStrip);
+    const s1 = new THREE.Mesh(stripGeo, cyanStrip); s1.position.set(-8.92, 3.05, -10.5);
+    const s2 = new THREE.Mesh(stripGeo, pinkStrip); s2.position.set(8.92, 3.05, -10.5);
+    const s3 = new THREE.Mesh(stripGeo, pinkStrip); s3.position.set(-8.92, 3.05, 10.5);
+    const s4 = new THREE.Mesh(stripGeo, cyanStrip); s4.position.set(8.92, 3.05, 10.5);
+    group.add(s1, s2, s3, s4);
+  }
+
   return {
     group,
     dispose() {
       for (const g of geometries) g.dispose();
+      for (const d of extraDisposables) d?.dispose?.();
       aoTex?.dispose();
       aoMat?.dispose();
       ringMat.dispose();

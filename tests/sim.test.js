@@ -77,4 +77,15 @@ const map = getMap('outpost');
   assert.equal(miss, null, 'Expected miss when aiming wide');
 }
 
+// 8. Neon Alley map spawn & flank route verification
+{
+  const alley = getMap('alley');
+  assert.ok(alley.isNight === true && alley.spawns.length >= 8 && alley.ramps.length === 4, 'Expected Neon Alley map with night flag, spawns, and balcony ramps');
+  const s = { x: -24, y: 0, z: -15, vx: 0, vy: 0, vz: 0, yaw: Math.PI, onGround: true, crouching: false, crouchAmount: 0 };
+  for (let i = 0; i < 60; i++) {
+    stepMovement(s, { forward: 1 }, 1 / 60, alley);
+  }
+  assert.ok(s.z > -10, `Expected clear movement down Neon Alley west flank lane, got z=${s.z}`);
+}
+
 console.log('ALL SIM TESTS PASSED');

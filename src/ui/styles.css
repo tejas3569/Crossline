@@ -135,7 +135,8 @@ html, body {
   text-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
 }
 
-.lobby-map-pills { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 150px; }
+/* Make 3 map chips stay clean & compact on landscape phones */
+.lobby-map-pills { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 156px; }
 
 .map-chip {
   text-align: left;
@@ -498,6 +499,32 @@ html, body {
 .hitmarker.kill::before, .hitmarker.kill::after { background: #ffbe3d; }
 .hitmarker::before { width: 2px; height: 100%; left: 12px; top: 0; }
 .hitmarker::after { height: 2px; width: 100%; top: 12px; left: 0; }
+
+/* Directional damage arc around crosshair */
+.damage-dir {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 4px solid transparent;
+  border-top-color: #ff3b4a;
+  transform: translate(-50%, -50%) rotate(0deg);
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+  pointer-events: none;
+}
+.damage-dir.show { opacity: 0.92; }
+
+/* Smooth screen/modal transitions */
+.modal-card, .subpanel-card, .class-screen {
+  animation: panel-pop 0.16s ease-out;
+}
+@keyframes panel-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 
 .scope-overlay { position: fixed; inset: 0; background: radial-gradient(circle at center, transparent 22%, rgba(0, 0, 0, 0.97) 26%, #000 100%); }
 .scope-h { position: fixed; top: 50%; left: 0; right: 0; height: 1px; background: rgba(20, 20, 20, 0.9); }

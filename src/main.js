@@ -55,6 +55,7 @@ engine = new GameEngine(canvas, settings, {
   onPauseChange: (paused) => hud.setPaused(paused),
   onScoreboard: (visible) => hud.setScoreboardVisible(visible),
   onHitMarker: (info) => hud.triggerHitMarker(info),
+  onDamageDir: (deg) => hud.triggerDamageDir(deg),
   onKillFeed: (evt) => hud.pushKillFeed(evt),
   onStatus: (text) => hud.setStatus(text),
   onWakingUp: (info) => hud.setWakingUp(info),

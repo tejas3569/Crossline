@@ -314,6 +314,13 @@ export class GameEngine {
   }
 
   applyEnvironment() {
+    if (this.map.isNight) {
+      // Deep indigo night sky backdrop for Neon Alley
+      this.scene.background = new THREE.Color(0x090e1a);
+      this.scene.environment = !this.settings.lowGraphics && this.envRT ? this.envRT.texture : null;
+      this.scene.environmentIntensity = 0.36;
+      return;
+    }
     if (this.settings.lowGraphics || !this.skyHDRI) {
       this.scene.background = new THREE.Color(this.map.ambientFogColor);
       this.scene.environment = null;
@@ -369,15 +376,15 @@ export class GameEngine {
     this.mapGroup = buildMapGroup(this.map, this.materials, this.settings.lowGraphics);
     this.scene.add(this.mapGroup.group);
 
-    // Soft atmospheric fog tuned to blend distant towers into the HDRI horizon
-    const fogColor = this.map.id === 'outpost' ? 0xcfd6dc : 0xb8c7d4;
-    this.scene.fog = new THREE.FogExp2(fogColor, this.map.id === 'outpost' ? 0.0085 : 0.01);
+    // Soft atmospheric fog tuned per map (night indigo vs sunlit desert/industrial)
+    const fogColor = this.map.isNight ? 0x0b1222 : this.map.id === 'outpost' ? 0xcfd6dc : 0xb8c7d4;
+    this.scene.fog = new THREE.FogExp2(fogColor, this.map.isNight ? 0.018 : this.map.id === 'outpost' ? 0.0085 : 0.01);
     this.sunLight.position.set(this.map.sunDirection.x, this.map.sunDirection.y, this.map.sunDirection.z);
     this.sunLight.color.setHex(this.map.sunColor);
     this.sunLight.intensity = this.map.sunIntensity;
     this.hemiLight.color.setHex(this.map.hemiSky);
     this.hemiLight.groundColor.setHex(this.map.hemiGround);
-    this.hemiLight.intensity = 1.25;
+    this.hemiLight.intensity = this.map.isNight ? 1.35 : 1.25;
     this.applyEnvironment();
 
     if (!this.online) {
@@ -658,6 +665,11 @@ export class GameEngine {
       const dist = Math.hypot(dx, dz);
       const pan = dist > 0.5 ? (dx * Math.cos(this.local.yaw) - dz * Math.sin(this.local.yaw)) / dist : 0;
       this.audio.playShot(msg.weapon, dist, pan);
+      // Trigger directional damage indicator when this shot hit us
+      if (msg.targetId === this.local.id) {
+        const angleRad = Math.atan2(dx, -dz) + this.local.yaw;
+        this.cb.onDamageDir?.((angleRad * 180) / Math.PI);
+      }
     }
 
     if (msg.hitType === 'surface' || msg.hitType === 'flesh') {
@@ -960,6 +972,10 @@ export class GameEngine {
       } else if (hitEntity.id === this.local.id && !killed) {
         this.damageFlash = 0.65;
         this.audio.playDamage();
+        const dx = ox - this.local.x;
+        const dz = oz - this.local.z;
+        const angleRad = Math.atan2(dx, -dz) + this.local.yaw;
+        this.cb.onDamageDir?.((angleRad * 180) / Math.PI);
       }
 
       if (killed) {
@@ -1228,11 +1244,12 @@ export class GameEngine {
       this.menuOrbitAngle += dt * 0.1;
       const hero = this.ensureLobbyHero();
       hero.root.visible = true;
-      hero.root.position.set(-1.5, 0, -13.5);
-      if (this.map.id !== 'outpost') hero.root.position.set(0, 0, 17);
+      if (this.map.id === 'outpost') hero.root.position.set(-1.5, 0, -13.5);
+      else if (this.map.id === 'alley') hero.root.position.set(0, 0, -11.5);
+      else hero.root.position.set(0, 0, 17);
       this.lobbyHeroYaw += dt * 0.28;
       hero.targetPos.copy(hero.root.position);
-      hero.targetYaw = (this.map.id === 'outpost' ? 0 : Math.PI) + Math.sin(this.lobbyHeroYaw) * 0.35;
+      hero.targetYaw = (this.map.id === 'foundry' ? Math.PI : 0) + Math.sin(this.lobbyHeroYaw) * 0.35;
       hero.update(dt);
 
       this.camera.fov = 46;
@@ -1243,7 +1260,7 @@ export class GameEngine {
       this.camera.position.set(
         hx + 0.15 + Math.sin(this.menuOrbitAngle * 0.4) * 0.25,
         hy + 1.25,
-        hz + (this.map.id === 'outpost' ? -3.85 : 3.85)
+        hz + (this.map.id === 'foundry' ? 3.85 : -3.85)
       );
       this.camera.lookAt(hx, hy + 0.96, hz);
       this.updateOfflineSim(dt);

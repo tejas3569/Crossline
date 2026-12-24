@@ -303,6 +303,7 @@ export class HudManager {
           <div id="ch-right" class="ch-line"></div>
         </div>
         <div id="hitmarker" class="hitmarker"></div>
+        <div id="damage-dir" class="damage-dir"></div>
 
         <div id="hp-panel" class="bottom-left-hp">
           <div class="hp-row-clean">
@@ -469,6 +470,7 @@ export class HudManager {
       chLeft: q('ch-left'),
       chRight: q('ch-right'),
       hitmarker: q('hitmarker'),
+      damageDir: q('damage-dir'),
       scope: q('scope-overlay'),
       vignette: q('damage-vignette'),
       hpPanel: q('hp-panel'),
@@ -1172,6 +1174,16 @@ export class HudManager {
     hm.classList.add('show');
     clearTimeout(this.hitTimer);
     this.hitTimer = setTimeout(() => hm.classList.remove('show'), headshot || killed ? 190 : 120);
+  }
+
+  triggerDamageDir(angleDeg) {
+    if (!this.el.damageDir) return;
+    this.el.damageDir.style.transform = `translate(-50%, -50%) rotate(${angleDeg}deg)`;
+    this.el.damageDir.classList.remove('show');
+    void this.el.damageDir.offsetWidth;
+    this.el.damageDir.classList.add('show');
+    clearTimeout(this.dmgDirTimer);
+    this.dmgDirTimer = setTimeout(() => this.el.damageDir.classList.remove('show'), 480);
   }
 
   pushKillFeed(evt) {
