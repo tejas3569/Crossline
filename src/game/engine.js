@@ -29,16 +29,19 @@ export class GameEngine {
     this.winner = null;
 
     // Renderer
+    const isLow = Boolean(settings.lowGraphics);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: !settings.lowGraphics,
+      antialias: !isLow,
       powerPreference: 'high-performance',
+      stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = !settings.lowGraphics;
+    this.renderer.shadowMap.enabled = !isLow;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.hudEmitAccum = 0;
     this.updatePixelRatio();
 
     // Scene & Camera
@@ -224,7 +227,9 @@ export class GameEngine {
     }
     if (assets.skyHDRI) {
       this.skyHDRI = assets.skyHDRI;
-      this.envRT = this.pmrem.fromEquirectangular(assets.skyHDRI);
+      if (!this.settings.lowGraphics) {
+        this.envRT = this.pmrem.fromEquirectangular(assets.skyHDRI);
+      }
       this.applyEnvironment();
     }
     if (assets.soldierTemplate) {
@@ -256,6 +261,9 @@ export class GameEngine {
       this.scene.background = new THREE.Color(this.map.ambientFogColor);
       this.scene.environment = null;
     } else {
+      if (!this.envRT) {
+        this.envRT = this.pmrem.fromEquirectangular(this.skyHDRI);
+      }
       this.scene.background = this.skyHDRI;
       this.scene.environment = this.envRT ? this.envRT.texture : null;
       this.scene.environmentIntensity = 0.52;
@@ -263,7 +271,8 @@ export class GameEngine {
   }
 
   updatePixelRatio() {
-    const pr = this.settings.lowGraphics ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    // Cap DPR to 1 on Low Graphics / mobile and 1.5 max on laptops for smooth 60 FPS
+    const pr = this.settings.lowGraphics ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(pr);
   }
 
@@ -383,6 +392,14 @@ export class GameEngine {
     this.input.setEnabled(true);
     this.input.requestLock();
     this.cb.onModeChange?.('playing');
+  }
+
+  pauseMatch() {
+    if (this.mode !== 'playing') return;
+    this.mode = 'paused';
+    this.input.exitLock();
+    this.input.setEnabled(false);
+    this.cb.onPauseChange?.(true);
   }
 
   resumeMatch() {
@@ -1036,6 +1053,11 @@ export class GameEngine {
     this.fx.update(dt);
 
     this.renderer.render(this.scene, this.camera);
+
+    // Throttle DOM HUD updates to ~16 Hz to eliminate main-thread layout thrash / lag
+    this.hudEmitAccum += dt;
+    if (this.hudEmitAccum < 0.06) return;
+    this.hudEmitAccum = 0;
 
     // Push HUD state
     const w = getWeapon(this.local.weapon);

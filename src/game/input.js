@@ -1,3 +1,5 @@
+import { isTouchDevice } from './settings.js';
+
 export class InputController {
   constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
@@ -9,6 +11,15 @@ export class InputController {
     this.enabled = false;
     this.sensitivity = 1.0;
     this.invertY = false;
+    this.isTouch = isTouchDevice();
+
+    // Virtual mobile inputs
+    this.touchMove = { x: 0, y: 0 };
+    this.touchFire = false;
+    this.touchAds = false;
+    this.touchJump = false;
+    this.touchCrouch = false;
+    this.touchSprint = false;
 
     this.onKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -45,7 +56,7 @@ export class InputController {
     };
 
     this.onMouseDown = (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || this.isTouch) return;
       if (!this.locked) {
         this.requestLock();
         return;
@@ -77,6 +88,7 @@ export class InputController {
     };
 
     this.onPointerLockChange = () => {
+      if (this.isTouch) return;
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) {
         this.mouseDownLeft = false;
@@ -98,17 +110,62 @@ export class InputController {
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
   }
 
+  // Mobile virtual input API
+  setTouchMove(x, y) {
+    this.touchMove.x = x;
+    this.touchMove.y = y;
+    this.touchSprint = y > 0.85 && !this.touchCrouch && !this.touchAds;
+  }
+
+  setTouchLookDelta(dx, dy) {
+    if (!this.enabled) return;
+    const base = 0.0052 * this.sensitivity;
+    this.cb.onLook?.(dx * base, dy * base * (this.invertY ? -1 : 1));
+  }
+
+  setTouchFire(active) {
+    const was = this.touchFire;
+    this.touchFire = active;
+    if (active && !was && this.enabled) {
+      this.cb.onShootPress?.();
+    }
+  }
+
+  setTouchAds(active) {
+    this.touchAds = active;
+    this.cb.onAdsChange?.(active);
+  }
+
+  setTouchJump(active) {
+    this.touchJump = active;
+  }
+
+  toggleTouchCrouch() {
+    this.touchCrouch = !this.touchCrouch;
+    return this.touchCrouch;
+  }
+
   setEnabled(enabled) {
     this.enabled = enabled;
     if (!enabled) {
       this.mouseDownLeft = false;
       this.mouseDownRight = false;
+      this.touchFire = false;
+      this.touchAds = false;
+      this.touchJump = false;
+      this.touchSprint = false;
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
       this.keys.clear();
       this.cb.onAdsChange?.(false);
     }
   }
 
   requestLock() {
+    if (this.isTouch) {
+      this.locked = true;
+      return;
+    }
     try {
       const res = this.canvas.requestPointerLock?.();
       if (res && typeof res.catch === 'function') res.catch(() => {});
@@ -118,6 +175,10 @@ export class InputController {
   }
 
   exitLock() {
+    if (this.isTouch) {
+      this.locked = false;
+      return;
+    }
     try {
       if (document.pointerLockElement) document.exitPointerLock?.();
     } catch {
@@ -126,18 +187,22 @@ export class InputController {
   }
 
   getMovementInput() {
-    const forward = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
-                    (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const right = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
-                  (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const kbForward = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+                      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const kbRight = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+                    (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+
+    const forward = kbForward !== 0 ? kbForward : this.touchMove.y;
+    const right = kbRight !== 0 ? kbRight : this.touchMove.x;
+
     return {
       forward,
       right,
-      jump: this.keys.has('Space'),
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      crouch: this.keys.has('ControlLeft') || this.keys.has('KeyC'),
-      ads: this.mouseDownRight,
-      fire: this.mouseDownLeft,
+      jump: this.keys.has('Space') || this.touchJump,
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint,
+      crouch: this.keys.has('ControlLeft') || this.keys.has('KeyC') || this.touchCrouch,
+      ads: this.mouseDownRight || this.touchAds,
+      fire: this.mouseDownLeft || this.touchFire,
     };
   }
 

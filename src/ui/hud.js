@@ -1,5 +1,5 @@
 import { MAP_LIST } from '../../shared/mapData.js';
-import { getRandomCallsign } from '../game/settings.js';
+import { getRandomCallsign, isTouchDevice } from '../game/settings.js';
 
 function randomRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -21,6 +21,8 @@ export class HudManager {
     this.settingsOpen = false;
     this.statusText = 'Ready';
     this.assetText = 'Loading CC0 textures & HDRI...';
+    this.isTouch = isTouchDevice();
+    this.prevHud = {};
 
     const params = new URLSearchParams(window.location.search);
     this.initialRoom = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || randomRoomCode();
@@ -200,6 +202,26 @@ export class HudManager {
             <tbody id="sb-body"></tbody>
           </table>
         </div>
+
+        <!-- Mobile touch controls (touch devices only) -->
+        <div id="touch-controls" class="touch-controls ${this.isTouch ? '' : 'hidden'}">
+          <div id="touch-look" class="touch-look-zone"></div>
+          <div class="touch-top-actions">
+            <button id="t-btn-scores" class="touch-mini-btn" type="button">SCORES</button>
+            <button id="t-btn-pause" class="touch-mini-btn" type="button">MENU</button>
+          </div>
+          <div id="touch-joy" class="touch-joystick">
+            <div id="touch-knob" class="touch-stick-knob"></div>
+          </div>
+          <div class="touch-btn-cluster">
+            <button id="t-btn-reload" class="touch-btn reload" type="button">RLD</button>
+            <button id="t-btn-ads" class="touch-btn ads" type="button">ADS</button>
+            <button id="t-btn-fire" class="touch-btn fire" type="button">FIRE</button>
+            <button id="t-btn-crouch" class="touch-btn crouch" type="button">CRCH</button>
+            <button id="t-btn-jump" class="touch-btn jump" type="button">JMP</button>
+            <button id="t-btn-swap" class="touch-btn swap" type="button">SWAP</button>
+          </div>
+        </div>
       </div>
 
       <!-- PAUSE MENU -->
@@ -319,7 +341,144 @@ export class HudManager {
       sbMeta: q('sb-meta'),
       sbBody: q('sb-body'),
       pauseStatus: q('pause-status'),
+      touchControls: q('touch-controls'),
+      touchLook: q('touch-look'),
+      touchJoy: q('touch-joy'),
+      touchKnob: q('touch-knob'),
     };
+  }
+
+  bindTouchControls() {
+    if (!this.isTouch) return;
+
+    // Left virtual joystick (WASD + sprint when pushed far forward)
+    let joyId = null;
+    let joyCenter = { x: 0, y: 0 };
+    const maxRadius = 42;
+
+    const resetJoy = () => {
+      joyId = null;
+      this.el.touchKnob.style.transform = 'translate(0px, 0px)';
+      this.cb.onTouchMove?.(0, 0);
+    };
+
+    this.el.touchJoy.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (joyId !== null) return;
+      const t = e.changedTouches[0];
+      joyId = t.identifier;
+      const rect = this.el.touchJoy.getBoundingClientRect();
+      joyCenter = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    }, { passive: false });
+
+    this.el.touchJoy.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier !== joyId) continue;
+        let dx = t.clientX - joyCenter.x;
+        let dy = t.clientY - joyCenter.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRadius) {
+          dx = (dx / dist) * maxRadius;
+          dy = (dy / dist) * maxRadius;
+        }
+        this.el.touchKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        // Forward is +y for engine movement, screen up is negative dy
+        this.cb.onTouchMove?.(dx / maxRadius, -dy / maxRadius);
+      }
+    }, { passive: false });
+
+    this.el.touchJoy.addEventListener('touchend', (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyId) resetJoy();
+      }
+    });
+    this.el.touchJoy.addEventListener('touchcancel', resetJoy);
+
+    // Right look/aim drag zone
+    let lookId = null;
+    let lastLook = { x: 0, y: 0 };
+    this.el.touchLook.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (lookId !== null) return;
+      const t = e.changedTouches[0];
+      lookId = t.identifier;
+      lastLook = { x: t.clientX, y: t.clientY };
+    }, { passive: false });
+
+    this.el.touchLook.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier !== lookId) continue;
+        const dx = t.clientX - lastLook.x;
+        const dy = t.clientY - lastLook.y;
+        lastLook = { x: t.clientX, y: t.clientY };
+        this.cb.onTouchLook?.(dx, dy);
+      }
+    }, { passive: false });
+
+    const endLook = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookId) lookId = null;
+      }
+    };
+    this.el.touchLook.addEventListener('touchend', endLook);
+    this.el.touchLook.addEventListener('touchcancel', endLook);
+
+    // Action buttons
+    const bindHold = (id, onChange) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        btn.classList.add('active');
+        onChange(true);
+      }, { passive: false });
+      const release = (e) => {
+        e.preventDefault();
+        btn.classList.remove('active');
+        onChange(false);
+      };
+      btn.addEventListener('touchend', release, { passive: false });
+      btn.addEventListener('touchcancel', release, { passive: false });
+    };
+
+    bindHold('t-btn-fire', (v) => this.cb.onTouchFire?.(v));
+    bindHold('t-btn-jump', (v) => this.cb.onTouchJump?.(v));
+
+    let adsActive = false;
+    document.getElementById('t-btn-ads')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      adsActive = !adsActive;
+      e.currentTarget.classList.toggle('active', adsActive);
+      this.cb.onTouchAds?.(adsActive);
+    }, { passive: false });
+
+    document.getElementById('t-btn-crouch')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const active = this.cb.onTouchCrouchToggle?.();
+      e.currentTarget.classList.toggle('active', Boolean(active));
+    }, { passive: false });
+
+    document.getElementById('t-btn-reload')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.cb.onTouchReload?.();
+    }, { passive: false });
+
+    document.getElementById('t-btn-swap')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.cb.onTouchSwap?.();
+    }, { passive: false });
+
+    document.getElementById('t-btn-pause')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.cb.onTouchPause?.();
+    }, { passive: false });
+
+    document.getElementById('t-btn-scores')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.scoreboardHeld = !this.scoreboardHeld;
+    }, { passive: false });
   }
 
   bindEvents() {
@@ -439,6 +598,8 @@ export class HudManager {
       this.el.menuBotVal.textContent = String(v);
       this.cb.onSettingsChange?.(this.settings);
     });
+
+    this.bindTouchControls();
   }
 
   updateUrlRoom(code) {
@@ -559,76 +720,147 @@ export class HudManager {
 
   update(state) {
     if (state.mode === 'menu') return;
+    const p = this.prevHud;
 
-    this.el.fps.classList.toggle('hidden', !this.settings.showFps);
-    this.el.fps.textContent = `${state.fps} FPS`;
-
-    if (state.online) {
-      this.el.net.textContent = `ONLINE · ${state.pingMs}ms`;
-      this.el.net.classList.add('online');
-    } else {
-      this.el.net.textContent = 'OFFLINE BOTS';
-      this.el.net.classList.remove('online');
+    const showFps = Boolean(this.settings.showFps);
+    if (p.showFps !== showFps) {
+      this.el.fps.classList.toggle('hidden', !showFps);
+      p.showFps = showFps;
     }
-    this.el.room.textContent = `${state.mapId.toUpperCase()} · ${state.roomCode}`;
+    if (p.fps !== state.fps) {
+      this.el.fps.textContent = `${state.fps} FPS`;
+      p.fps = state.fps;
+    }
 
-    this.el.kills.textContent = String(state.kills);
-    this.el.goal.textContent = String(state.scoreLimit);
-    this.el.streak.textContent = String(state.streak);
+    const netText = state.online ? `ONLINE · ${state.pingMs}ms` : 'OFFLINE BOTS';
+    if (p.netText !== netText) {
+      this.el.net.textContent = netText;
+      this.el.net.classList.toggle('online', state.online);
+      p.netText = netText;
+    }
+    const roomText = `${state.mapId.toUpperCase()} · ${state.roomCode}`;
+    if (p.roomText !== roomText) {
+      this.el.room.textContent = roomText;
+      p.roomText = roomText;
+    }
 
-    this.el.hp.textContent = String(Math.max(0, Math.round(state.hp)));
-    this.el.hpFill.style.width = `${Math.max(0, Math.min(100, state.hp))}%`;
-    this.el.hpPanel.classList.toggle('low', state.hp <= 35);
+    if (p.kills !== state.kills) {
+      this.el.kills.textContent = String(state.kills);
+      p.kills = state.kills;
+    }
+    if (p.scoreLimit !== state.scoreLimit) {
+      this.el.goal.textContent = String(state.scoreLimit);
+      p.scoreLimit = state.scoreLimit;
+    }
+    if (p.streak !== state.streak) {
+      this.el.streak.textContent = String(state.streak);
+      p.streak = state.streak;
+    }
 
-    this.el.stance.textContent = state.reloading
+    const hpInt = Math.max(0, Math.round(state.hp));
+    if (p.hpInt !== hpInt) {
+      this.el.hp.textContent = String(hpInt);
+      this.el.hpFill.style.width = `${Math.min(100, hpInt)}%`;
+      this.el.hpPanel.classList.toggle('low', hpInt <= 35);
+      p.hpInt = hpInt;
+    }
+
+    const stance = state.reloading
       ? 'RELOADING...'
       : state.crouching
       ? 'CROUCHING'
       : state.sprinting
       ? 'SPRINTING'
       : 'READY';
+    if (p.stance !== stance) {
+      this.el.stance.textContent = stance;
+      p.stance = stance;
+    }
 
-    this.el.weapon.textContent = state.weaponName;
-    this.el.ammo.textContent = state.reloading ? '--' : String(state.ammo);
-    this.el.reserve.textContent = String(state.reserve);
-    this.el.slot1.classList.toggle('slot-active', state.weaponId === 'rifle');
-    this.el.slot2.classList.toggle('slot-active', state.weaponId === 'sniper');
+    if (p.weaponName !== state.weaponName) {
+      this.el.weapon.textContent = state.weaponName;
+      this.el.slot1.classList.toggle('slot-active', state.weaponId === 'rifle');
+      this.el.slot2.classList.toggle('slot-active', state.weaponId === 'sniper');
+      p.weaponName = state.weaponName;
+    }
+    const ammoStr = state.reloading ? '--' : String(state.ammo);
+    if (p.ammoStr !== ammoStr) {
+      this.el.ammo.textContent = ammoStr;
+      p.ammoStr = ammoStr;
+    }
+    if (p.reserve !== state.reserve) {
+      this.el.reserve.textContent = String(state.reserve);
+      p.reserve = state.reserve;
+    }
 
-    this.el.vignette.style.opacity = String(state.damageFlash || 0);
+    const vig = Math.round((state.damageFlash || 0) * 20) / 20;
+    if (p.vig !== vig) {
+      this.el.vignette.style.opacity = String(vig);
+      p.vig = vig;
+    }
 
     // Crosshair & Sniper scope
-    this.el.scope.classList.toggle('hidden', !state.scopeActive || !state.alive);
-    this.el.crosshair.classList.toggle('hidden', state.scopeActive || !state.alive);
-    if (!state.scopeActive) {
+    const showScope = state.scopeActive && state.alive;
+    if (p.showScope !== showScope) {
+      this.el.scope.classList.toggle('hidden', !showScope);
+      p.showScope = showScope;
+    }
+    const showCh = !state.scopeActive && state.alive;
+    if (p.showCh !== showCh) {
+      this.el.crosshair.classList.toggle('hidden', !showCh);
+      p.showCh = showCh;
+    }
+    if (showCh) {
       const len = this.settings.crosshairSize || 8;
       const gap = state.spreadPx || 6;
       const col = this.settings.crosshairColor || '#4dffb8';
-      this.el.crosshair.style.setProperty('--ch-color', col);
-      this.el.chTop.style.cssText = `width:2px;height:${len}px;left:-1px;top:${-gap - len}px;`;
-      this.el.chBot.style.cssText = `width:2px;height:${len}px;left:-1px;top:${gap}px;`;
-      this.el.chLeft.style.cssText = `height:2px;width:${len}px;top:-1px;left:${-gap - len}px;`;
-      this.el.chRight.style.cssText = `height:2px;width:${len}px;top:-1px;left:${gap}px;`;
+      const chKey = `${len}|${gap}|${col}`;
+      if (p.chKey !== chKey) {
+        this.el.crosshair.style.setProperty('--ch-color', col);
+        this.el.chTop.style.cssText = `width:2px;height:${len}px;left:-1px;top:${-gap - len}px;`;
+        this.el.chBot.style.cssText = `width:2px;height:${len}px;left:-1px;top:${gap}px;`;
+        this.el.chLeft.style.cssText = `height:2px;width:${len}px;top:-1px;left:${-gap - len}px;`;
+        this.el.chRight.style.cssText = `height:2px;width:${len}px;top:-1px;left:${gap}px;`;
+        p.chKey = chKey;
+      }
     }
 
     // Respawn / Winner banners
     const showRespawn = !state.alive && !state.winner;
-    this.el.respawnBanner.classList.toggle('hidden', !showRespawn);
+    if (p.showRespawn !== showRespawn) {
+      this.el.respawnBanner.classList.toggle('hidden', !showRespawn);
+      p.showRespawn = showRespawn;
+    }
     if (showRespawn) {
-      this.el.respawnSub.textContent = `Respawning in ${state.respawnTimer.toFixed(1)}s`;
+      const rs = state.respawnTimer.toFixed(1);
+      if (p.rs !== rs) {
+        this.el.respawnSub.textContent = `Respawning in ${rs}s`;
+        p.rs = rs;
+      }
     }
 
-    this.el.winnerBanner.classList.toggle('hidden', !state.winner);
-    if (state.winner) {
-      this.el.winnerTitle.textContent = `${state.winner.name} WINS`;
-      this.el.winnerSub.textContent = `${state.winner.kills} eliminations · Starting next match...`;
+    const hasWin = Boolean(state.winner);
+    if (p.hasWin !== hasWin) {
+      this.el.winnerBanner.classList.toggle('hidden', !hasWin);
+      p.hasWin = hasWin;
+    }
+    if (hasWin) {
+      const winText = `${state.winner.name} WINS`;
+      if (p.winText !== winText) {
+        this.el.winnerTitle.textContent = winText;
+        this.el.winnerSub.textContent = `${state.winner.kills} eliminations · Starting next match...`;
+        p.winText = winText;
+      }
     }
 
     // Scoreboard
-    const showBoard = this.scoreboardHeld || Boolean(state.winner);
-    this.el.scoreboard.classList.toggle('hidden', !showBoard);
+    const showBoard = this.scoreboardHeld || hasWin;
+    if (p.showBoard !== showBoard) {
+      this.el.scoreboard.classList.toggle('hidden', !showBoard);
+      p.showBoard = showBoard;
+    }
     if (showBoard) {
-      this.el.sbMeta.textContent = `${state.mapId.toUpperCase()} · ROOM ${state.roomCode}`;
-      this.el.sbBody.innerHTML = (state.scoreboard || []).map((row) => `
+      const sbHtml = (state.scoreboard || []).map((row) => `
         <tr class="${row.isSelf ? 'self-row' : ''}">
           <td>${row.name}${row.isBot ? ' <span style="color:#ff9f43;font-size:10px;">BOT</span>' : ''}</td>
           <td>${row.kills}</td>
@@ -637,6 +869,11 @@ export class HudManager {
           <td>${row.score}</td>
         </tr>
       `).join('');
+      if (p.sbHtml !== sbHtml) {
+        this.el.sbMeta.textContent = roomText;
+        this.el.sbBody.innerHTML = sbHtml;
+        p.sbHtml = sbHtml;
+      }
     }
   }
 }

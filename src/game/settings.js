@@ -1,11 +1,20 @@
 const STORAGE_KEY = 'crossline_settings_v1';
 
+export function isTouchDevice() {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(pointer: coarse)').matches ||
+    'ontouchstart' in window ||
+    (navigator.maxTouchPoints || 0) > 0
+  );
+}
+
 export const DEFAULT_SETTINGS = {
   playerName: '',
   sensitivity: 1.0,
   fov: 78,
   volume: 0.7,
-  lowGraphics: false,
+  lowGraphics: isTouchDevice(),
   showFps: true,
   crosshairColor: '#4dffb8',
   crosshairSize: 8,

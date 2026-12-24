@@ -23,6 +23,18 @@ hud = new HudManager(uiRoot, settings, {
     saveSettings(s);
     engine?.applySettings(s);
   },
+  onTouchMove: (x, y) => engine?.input.setTouchMove(x, y),
+  onTouchLook: (dx, dy) => engine?.input.setTouchLookDelta(dx, dy),
+  onTouchFire: (v) => engine?.input.setTouchFire(v),
+  onTouchAds: (v) => engine?.input.setTouchAds(v),
+  onTouchJump: (v) => engine?.input.setTouchJump(v),
+  onTouchCrouchToggle: () => engine?.input.toggleTouchCrouch(),
+  onTouchReload: () => engine?.tryReload(),
+  onTouchSwap: () => {
+    const next = engine?.local.weapon === 'rifle' ? 'sniper' : 'rifle';
+    engine?.switchWeapon(next);
+  },
+  onTouchPause: () => engine?.pauseMatch(),
 });
 
 engine = new GameEngine(canvas, settings, {

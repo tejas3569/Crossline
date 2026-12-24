@@ -22,7 +22,7 @@ export class EffectsManager {
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    this.muzzleGeo = new THREE.SphereGeometry(0.16, 8, 8);
+    this.muzzleGeo = new THREE.SphereGeometry(0.16, 6, 6);
     this.muzzleMat = new THREE.MeshBasicMaterial({
       color: 0xffd27a,
       transparent: true,
@@ -30,6 +30,7 @@ export class EffectsManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+    this.tracerMats = new Map();
     this.sparkMat = new THREE.MeshBasicMaterial({ color: 0xffcb66 });
     this.dustMat = new THREE.MeshBasicMaterial({ color: 0xc2b29b, transparent: true, opacity: 0.75 });
     this.bloodMat = new THREE.MeshBasicMaterial({ color: 0xd93838 });
@@ -70,14 +71,16 @@ export class EffectsManager {
   }
 
   spawnMuzzleFlash(pos, isLocal = false) {
-    const mesh = new THREE.Mesh(this.muzzleGeo, this.muzzleMat.clone());
+    // Reuse shared muzzle material on low graphics to avoid shader/material churn
+    const mat = this.lowGraphics ? this.muzzleMat : this.muzzleMat.clone();
+    const mesh = new THREE.Mesh(this.muzzleGeo, mat);
     mesh.position.set(pos.x, pos.y, pos.z);
     const s = isLocal ? 0.9 : 1.15;
     mesh.scale.set(s, s, s);
     this.scene.add(mesh);
     this.tracers.push({
       line: mesh,
-      mat: mesh.material,
+      mat: this.lowGraphics ? null : mat,
       geo: null,
       life: 0.045,
       maxLife: 0.045,
@@ -105,11 +108,12 @@ export class EffectsManager {
       decal.visible = true;
     }
 
-    const count = this.lowGraphics ? (type === 'flesh' ? 4 : 3) : (type === 'flesh' ? 8 : 7);
+    const count = this.lowGraphics ? (type === 'flesh' ? 2 : 2) : (type === 'flesh' ? 6 : 5);
+    const maxP = this.lowGraphics ? 40 : MAX_PARTICLES;
     const baseMat = type === 'flesh' ? this.bloodMat : (Math.random() > 0.35 ? this.sparkMat : this.dustMat);
 
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= MAX_PARTICLES) {
+      if (this.particles.length >= maxP) {
         const old = this.particles.shift();
         this.scene.remove(old.mesh);
       }
@@ -149,7 +153,7 @@ export class EffectsManager {
         tr.geo?.dispose();
         tr.mat?.dispose();
         this.tracers.splice(i, 1);
-      } else {
+      } else if (tr.mat) {
         tr.mat.opacity = Math.max(0, tr.life / tr.maxLife);
       }
     }
