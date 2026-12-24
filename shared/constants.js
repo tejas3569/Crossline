@@ -32,6 +32,7 @@ export const MATCH = {
   TICK_RATE: 20, // Server snapshot broadcast rate (Hz)
   SIM_RATE: 60,  // Server simulation step rate (Hz)
   SCORE_LIMIT: 25,
+  MATCH_DURATION: 240, // 4:00 Team Deathmatch timer (seconds)
   MAX_PLAYERS_PER_ROOM: 12,
   DEFAULT_BOT_COUNT: 5,
   SPAWN_PROTECTION: 1.2,

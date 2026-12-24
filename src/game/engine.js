@@ -26,7 +26,12 @@ export class GameEngine {
     this.map = getMap(this.mapId);
     this.roomCode = 'PUBLIC';
     this.scoreLimit = MATCH.SCORE_LIMIT;
+    this.teamScores = { blue: 0, red: 0 };
+    this.timeLeft = MATCH.MATCH_DURATION;
     this.winner = null;
+    this.selectedWeapon = 'rifle';
+    this.lobbyHero = null;
+    this.lobbyHeroYaw = 0.25;
 
     // Renderer
     const isLow = Boolean(settings.lowGraphics);
@@ -84,10 +89,20 @@ export class GameEngine {
     this.mapGroup = null;
 
     // Local player state
+    const makeAllWeapons = () => {
+      const obj = {};
+      for (const id of WEAPON_ORDER) {
+        const w = getWeapon(id);
+        obj[id] = { ammo: w.magSize, reserve: w.reserveAmmo };
+      }
+      return obj;
+    };
+    this.makeAllWeapons = makeAllWeapons;
     this.local = {
       id: 'local',
       name: settings.playerName || 'SOLDIER',
-      x: 0, y: 0, z: 26,
+      team: 'blue',
+      x: 0, y: 0, z: 14.5,
       vx: 0, vy: 0, vz: 0,
       yaw: 0, pitch: 0,
       onGround: true,
@@ -98,15 +113,13 @@ export class GameEngine {
       alive: true,
       respawnTimer: 0,
       weapon: 'rifle',
-      weapons: {
-        rifle: { ammo: getWeapon('rifle').magSize, reserve: getWeapon('rifle').reserveAmmo },
-        sniper: { ammo: getWeapon('sniper').magSize, reserve: getWeapon('sniper').reserveAmmo },
-      },
+      weapons: makeAllWeapons(),
       reloading: false,
       reloadTimer: 0,
       fireCooldown: 0,
       kills: 0,
       deaths: 0,
+      headshots: 0,
       score: 0,
       streak: 0,
     };
@@ -136,7 +149,8 @@ export class GameEngine {
       onReload: () => this.tryReload(),
       onSwitchWeapon: (w) => this.switchWeapon(w),
       onToggleWeapon: () => {
-        const next = this.local.weapon === 'rifle' ? 'sniper' : 'rifle';
+        const idx = WEAPON_ORDER.indexOf(this.local.weapon);
+        const next = WEAPON_ORDER[(idx + 1) % WEAPON_ORDER.length];
         this.switchWeapon(next);
       },
       onAdsChange: (ads) => {
@@ -242,6 +256,12 @@ export class GameEngine {
         old.dispose();
         this.visuals.delete(id);
       }
+      if (this.lobbyHero) {
+        this.scene.remove(this.lobbyHero.root);
+        this.lobbyHero.dispose();
+        this.lobbyHero = null;
+      }
+      this.ensureLobbyHero();
       if (!this.online) {
         for (const bot of this.offlineBots) {
           this.ensureVisual(bot);
@@ -332,12 +352,35 @@ export class GameEngine {
     this.cb.onStatus?.('Connection cancelled');
   }
 
-  async joinMatch({ roomCode, name, mapId, botCount, offline = false }) {
+  ensureLobbyHero() {
+    if (this.lobbyHero) return this.lobbyHero;
+    const dummy = {
+      id: '__lobby_hero__',
+      name: '',
+      isBot: false,
+      team: 'blue',
+      x: 0, y: 0, z: 0, yaw: 0, crouching: false, hp: 100, alive: true,
+    };
+    this.lobbyHero = new PlayerVisual(dummy, this.soldierTemplate);
+    if (this.lobbyHero.nameTag?.sprite) this.lobbyHero.nameTag.sprite.visible = false;
+    this.lobbyHero.root.visible = this.mode === 'menu';
+    this.scene.add(this.lobbyHero.root);
+    return this.lobbyHero;
+  }
+
+  async joinMatch({ roomCode, name, mapId, botCount, weapon = null, offline = false }) {
     this.audio.unlock();
     this.local.name = name || this.local.name || 'SOLDIER';
     this.roomCode = (roomCode || 'PUBLIC').toUpperCase();
     this.settings.botCount = botCount ?? this.settings.botCount;
+    if (weapon && WEAPON_ORDER.includes(weapon)) {
+      this.selectedWeapon = weapon;
+      this.local.weapon = weapon;
+      this.viewmodel.setWeapon(weapon);
+    }
     this.winner = null;
+    this.teamScores = { blue: 0, red: 0 };
+    this.timeLeft = MATCH.MATCH_DURATION;
 
     if (offline) {
       this.net.disconnect();
@@ -368,6 +411,7 @@ export class GameEngine {
         name: this.local.name,
         mapId: mapId || this.mapId,
         botCount: this.settings.botCount,
+        weapon: this.selectedWeapon,
       });
       this.cb.onWakingUp?.(null);
       // If user clicked Cancel / Solo Bots while waking up, abort joining
@@ -388,6 +432,7 @@ export class GameEngine {
     }
 
     this.mode = 'playing';
+    if (this.lobbyHero) this.lobbyHero.root.visible = false;
     this.viewmodel.setVisible(true);
     this.input.setEnabled(true);
     this.input.requestLock();
@@ -418,6 +463,7 @@ export class GameEngine {
     this.mode = 'menu';
     this.adsHeld = false;
     this.viewmodel.setVisible(false);
+    if (this.lobbyHero) this.lobbyHero.root.visible = true;
     this.clearVisuals();
     this.setupOfflineBots(4);
     this.cb.onModeChange?.('menu');
@@ -471,12 +517,13 @@ export class GameEngine {
     const wasAlive = this.local.alive;
     this.local.hp = s.hp;
     this.local.alive = s.alive;
+    if (s.team) this.local.team = s.team;
     this.local.respawnTimer = s.respawnTimer || 0;
     this.local.kills = s.kills;
     this.local.deaths = s.deaths;
     this.local.score = s.score;
     this.local.streak = s.streak;
-    this.local.reloading = s.reloading;
+    this.local.reloading = s.reloading || (Date.now() < (this.reloadGraceUntil || 0));
     this.local.weapons = s.weapons;
     if (s.weapon && s.weapon !== this.local.weapon) {
       this.local.weapon = s.weapon;
@@ -501,7 +548,16 @@ export class GameEngine {
   }
 
   onSnapshot(snap) {
+    const prevWinner = this.winner;
     this.winner = snap.winner || null;
+    if (snap.teamScores) this.teamScores = snap.teamScores;
+    if (typeof snap.timeLeft === 'number') this.timeLeft = snap.timeLeft;
+    if (!prevWinner && this.winner) {
+      this.cb.onMatchStat?.('matches', 1);
+      if (this.winner.team && this.winner.team === this.local.team) {
+        this.cb.onMatchStat?.('wins', 1);
+      }
+    }
     if (snap.self) this.syncLocalFromServer(snap.self, false);
 
     const activeIds = new Set();
@@ -567,6 +623,12 @@ export class GameEngine {
   }
 
   onKillEvent(msg) {
+    if (msg.killerId === this.local.id) {
+      this.cb.onMatchStat?.('kills', 1);
+      if (msg.headshot) this.cb.onMatchStat?.('headshots', 1);
+    } else if (msg.victimId === this.local.id) {
+      this.cb.onMatchStat?.('deaths', 1);
+    }
     this.cb.onKillFeed?.({
       ...msg,
       isSelfKiller: msg.killerId === this.local.id,
@@ -592,12 +654,15 @@ export class GameEngine {
     count = clamp(Math.floor(count || 0), 0, 10);
     while (this.offlineBots.length < count) {
       const idx = this.offlineBots.length;
-      const sp = this.map.spawns[idx % this.map.spawns.length];
-      const weapon = idx % 4 === 3 ? 'sniper' : 'rifle';
+      const team = idx % 2 === 0 ? 'red' : 'blue';
+      const teamSpawns = this.map.spawns.filter((s) => !s.team || s.team === team);
+      const sp = teamSpawns[idx % teamSpawns.length] || this.map.spawns[idx % this.map.spawns.length];
+      const weapon = WEAPON_ORDER[idx % WEAPON_ORDER.length];
       const bot = {
         id: `bot_${idx + 1}`,
         name: createBotName(idx),
         isBot: true,
+        team,
         x: sp.x, y: sp.y, z: sp.z,
         vx: 0, vy: 0, vz: 0,
         yaw: sp.yaw, pitch: 0,
@@ -663,15 +728,15 @@ export class GameEngine {
     this.local.reloading = false;
     this.local.reloadTimer = 0;
     this.local.fireCooldown = 0;
-    this.local.weapons = {
-      rifle: { ammo: getWeapon('rifle').magSize, reserve: getWeapon('rifle').reserveAmmo },
-      sniper: { ammo: getWeapon('sniper').magSize, reserve: getWeapon('sniper').reserveAmmo },
-    };
+    this.local.weapons = this.makeAllWeapons();
     if (resetStats) {
       this.local.kills = 0;
       this.local.deaths = 0;
+      this.local.headshots = 0;
       this.local.score = 0;
       this.local.streak = 0;
+      this.teamScores = { blue: 0, red: 0 };
+      this.timeLeft = MATCH.MATCH_DURATION;
     }
   }
 
@@ -707,6 +772,7 @@ export class GameEngine {
 
     this.local.reloading = true;
     this.local.reloadTimer = w.reloadTime;
+    this.reloadGraceUntil = Date.now() + 350;
     this.audio.playReload();
     if (this.online) {
       this.net.send({ type: MSG.RELOAD });
@@ -772,35 +838,64 @@ export class GameEngine {
   }
 
   resolveOfflineShot(shooter, ox, oy, oz, dx, dy, dz, wDef, muzzleOverride = null) {
-    const mapHit = raycastMap(ox, oy, oz, dx, dy, dz, this.map, wDef.range);
-    const maxDist = mapHit ? mapHit.t : wDef.range;
-
+    const pellets = wDef.pellets || 1;
+    const pSpread = wDef.pelletSpread || 0;
     const candidates = [this.local, ...this.offlineBots];
-    let hitEntity = null;
-    let hitInfo = null;
-    for (const target of candidates) {
-      if (target.id === shooter.id || !target.alive) continue;
-      const h = raycastPlayer(ox, oy, oz, dx, dy, dz, target, hitInfo ? hitInfo.t : maxDist);
-      if (h && (!hitInfo || h.t < hitInfo.t)) {
-        hitEntity = target;
-        hitInfo = h;
+    const startPos = muzzleOverride || { x: ox, y: oy - 0.12, z: oz };
+    const damageByTarget = new Map();
+
+    for (let p = 0; p < pellets; p++) {
+      let pdx = dx;
+      let pdy = dy;
+      let pdz = dz;
+      if (pellets > 1 && p > 0) {
+        pdx += (Math.random() - 0.5) * pSpread;
+        pdy += (Math.random() - 0.5) * pSpread * 0.8;
+        pdz += (Math.random() - 0.5) * pSpread;
+        const plen = Math.hypot(pdx, pdy, pdz) || 1;
+        pdx /= plen; pdy /= plen; pdz /= plen;
+      }
+
+      const mapHit = raycastMap(ox, oy, oz, pdx, pdy, pdz, this.map, wDef.range);
+      const maxDist = mapHit ? mapHit.t : wDef.range;
+
+      let hitEntity = null;
+      let hitInfo = null;
+      for (const target of candidates) {
+        if (target.id === shooter.id || !target.alive) continue;
+        if (shooter.team && target.team && shooter.team === target.team) continue;
+        const h = raycastPlayer(ox, oy, oz, pdx, pdy, pdz, target, hitInfo ? hitInfo.t : maxDist);
+        if (h && (!hitInfo || h.t < hitInfo.t)) {
+          hitEntity = target;
+          hitInfo = h;
+        }
+      }
+
+      const endDist = hitInfo ? hitInfo.t : maxDist;
+      const endPos = { x: ox + pdx * endDist, y: oy + pdy * endDist, z: oz + pdz * endDist };
+      if (p < 3 || !this.settings.lowGraphics) {
+        this.fx.spawnTracer(startPos, endPos, wDef.tracerColor);
+      }
+
+      if (hitInfo && hitEntity) {
+        this.fx.spawnImpact(endPos, { x: hitInfo.nx, y: hitInfo.ny, z: hitInfo.nz }, 'flesh');
+        const prev = damageByTarget.get(hitEntity.id) || { target: hitEntity, dmg: 0, headshot: false };
+        prev.dmg += Math.round(wDef.damage * (hitInfo.headshot ? wDef.headshotMult : 1));
+        prev.headshot = prev.headshot || hitInfo.headshot;
+        damageByTarget.set(hitEntity.id, prev);
+      } else if (mapHit && p < 3) {
+        this.fx.spawnImpact(endPos, { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz }, 'surface');
       }
     }
 
-    const endDist = hitInfo ? hitInfo.t : maxDist;
-    const endPos = { x: ox + dx * endDist, y: oy + dy * endDist, z: oz + dz * endDist };
-    const startPos = muzzleOverride || { x: ox, y: oy - 0.12, z: oz };
-    this.fx.spawnTracer(startPos, endPos, wDef.tracerColor);
-
-    if (hitInfo) {
-      this.fx.spawnImpact(endPos, { x: hitInfo.nx, y: hitInfo.ny, z: hitInfo.nz }, 'flesh');
-      const dmg = Math.round(wDef.damage * (hitInfo.headshot ? wDef.headshotMult : 1));
+    for (const { target: hitEntity, dmg, headshot } of damageByTarget.values()) {
+      if (!hitEntity.alive) continue;
       hitEntity.hp = Math.max(0, hitEntity.hp - dmg);
       const killed = hitEntity.hp <= 0;
 
       if (shooter.id === this.local.id) {
-        this.audio.playHit(hitInfo.headshot, killed);
-        this.cb.onHitMarker?.({ headshot: hitInfo.headshot, killed });
+        this.audio.playHit(headshot, killed);
+        this.cb.onHitMarker?.({ headshot, killed });
         this.visuals.get(hitEntity.id)?.triggerHitFlash();
       } else if (hitEntity.id === this.local.id && !killed) {
         this.damageFlash = 0.65;
@@ -815,24 +910,44 @@ export class GameEngine {
 
         shooter.kills += 1;
         shooter.streak += 1;
-        shooter.headshots = (shooter.headshots || 0) + (hitInfo.headshot ? 1 : 0);
-        shooter.score += hitInfo.headshot ? 125 : 100;
+        shooter.headshots = (shooter.headshots || 0) + (headshot ? 1 : 0);
+        shooter.score += headshot ? 125 : 100;
+
+        if (shooter.team === 'blue' || shooter.team === 'red') {
+          this.teamScores[shooter.team] += 1;
+        }
+
+        if (shooter.id === this.local.id) {
+          this.cb.onMatchStat?.('kills', 1);
+          if (headshot) this.cb.onMatchStat?.('headshots', 1);
+        } else if (hitEntity.id === this.local.id) {
+          this.cb.onMatchStat?.('deaths', 1);
+        }
 
         this.cb.onKillFeed?.({
           killerName: shooter.name,
+          killerTeam: shooter.team,
           victimName: hitEntity.name,
+          victimTeam: hitEntity.team,
           weapon: wDef.id,
-          headshot: hitInfo.headshot,
+          headshot,
           isSelfKiller: shooter.id === this.local.id,
           isSelfVictim: hitEntity.id === this.local.id,
         });
 
-        if (shooter.kills >= this.scoreLimit && !this.winner) {
-          this.winner = { id: shooter.id, name: shooter.name, kills: shooter.kills, score: shooter.score };
+        const teamScore = this.teamScores[shooter.team] || shooter.kills;
+        if (teamScore >= this.scoreLimit && !this.winner) {
+          this.winner = {
+            id: shooter.team,
+            name: shooter.team === 'blue' ? 'BLUE TEAM' : 'RED TEAM',
+            team: shooter.team,
+            kills: teamScore,
+            score: shooter.score,
+          };
+          this.cb.onMatchStat?.('matches', 1);
+          if (this.winner.team === this.local.team) this.cb.onMatchStat?.('wins', 1);
         }
       }
-    } else if (mapHit) {
-      this.fx.spawnImpact(endPos, { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz }, 'surface');
     }
   }
 
@@ -841,11 +956,28 @@ export class GameEngine {
     const all = [this.local, ...this.offlineBots];
     const allowCombat = this.mode === 'playing' && !this.winner;
 
+    if (allowCombat) {
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      if (this.timeLeft <= 0 && !this.winner) {
+        const winTeam = this.teamScores.blue >= this.teamScores.red ? 'blue' : 'red';
+        this.winner = {
+          id: winTeam,
+          name: this.teamScores.blue === this.teamScores.red ? 'DRAW' : winTeam === 'blue' ? 'BLUE TEAM' : 'RED TEAM',
+          team: winTeam,
+          kills: this.teamScores[winTeam],
+          score: this.teamScores[winTeam] * 100,
+        };
+        this.cb.onMatchStat?.('matches', 1);
+        if (this.winner.team === this.local.team) this.cb.onMatchStat?.('wins', 1);
+      }
+    }
+
     for (const bot of this.offlineBots) {
       if (!bot.alive) {
         bot.respawnTimer -= dt;
         if (bot.respawnTimer <= 0) {
-          const sp = this.map.spawns[Math.floor(Math.random() * this.map.spawns.length)];
+          const teamSpawns = this.map.spawns.filter((s) => !s.team || s.team === bot.team);
+          const sp = teamSpawns[Math.floor(Math.random() * teamSpawns.length)] || this.map.spawns[0];
           bot.x = sp.x; bot.y = sp.y; bot.z = sp.z;
           bot.vx = 0; bot.vy = 0; bot.vz = 0;
           bot.hp = PLAYER.MAX_HP;
@@ -853,8 +985,8 @@ export class GameEngine {
           bot.ammo = getWeapon(bot.weapon).magSize;
         }
       } else {
-        const targets = this.mode === 'menu' ? this.offlineBots : all;
-        const fire = updateBotAI(bot, targets, this.map, dt);
+        const enemies = (this.mode === 'menu' ? this.offlineBots : all).filter((e) => e.team !== bot.team);
+        const fire = updateBotAI(bot, enemies, this.map, dt);
         if (fire && allowCombat) {
           const vis = this.visuals.get(bot.id);
           const mPos = vis ? vis.getMuzzleWorldPos() : null;
@@ -1029,19 +1161,31 @@ export class GameEngine {
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 1.9);
 
     if (this.mode === 'menu') {
-      // Live orbiting preview over the textured arena
-      this.menuOrbitAngle += dt * 0.14;
-      const dist = this.map.id === 'foundry' ? 30 : 34;
-      this.camera.fov = 62;
+      // Frame the animated 3D soldier cleanly in center stage with the live arena behind
+      this.menuOrbitAngle += dt * 0.1;
+      const hero = this.ensureLobbyHero();
+      hero.root.visible = true;
+      hero.root.position.set(-1.5, 0, -13.5);
+      if (this.map.id !== 'outpost') hero.root.position.set(0, 0, 17);
+      this.lobbyHeroYaw += dt * 0.28;
+      hero.targetPos.copy(hero.root.position);
+      hero.targetYaw = (this.map.id === 'outpost' ? 0 : Math.PI) + Math.sin(this.lobbyHeroYaw) * 0.35;
+      hero.update(dt);
+
+      this.camera.fov = 46;
       this.camera.updateProjectionMatrix();
+      const hx = hero.root.position.x;
+      const hy = hero.root.position.y;
+      const hz = hero.root.position.z;
       this.camera.position.set(
-        Math.cos(this.menuOrbitAngle) * dist,
-        14 + Math.sin(this.menuOrbitAngle * 0.7) * 2,
-        Math.sin(this.menuOrbitAngle) * dist
+        hx + 0.15 + Math.sin(this.menuOrbitAngle * 0.4) * 0.25,
+        hy + 1.25,
+        hz + (this.map.id === 'outpost' ? -3.85 : 3.85)
       );
-      this.camera.lookAt(0, 2.2, 0);
+      this.camera.lookAt(hx, hy + 0.96, hz);
       this.updateOfflineSim(dt);
     } else {
+      if (this.lobbyHero) this.lobbyHero.root.visible = false;
       if (!this.online) this.updateOfflineSim(dt);
       this.updateLocalPlayer(dt);
     }
@@ -1081,6 +1225,8 @@ export class GameEngine {
       spreadPx: Math.round(6 + (this.weaponSpread * 220) + (Math.hypot(this.local.vx, this.local.vz) * 0.9)),
       damageFlash: this.damageFlash,
       kills: this.local.kills,
+      teamScores: this.teamScores,
+      timeLeft: Math.ceil(this.timeLeft),
       rivalKills: rival ? rival.kills : 0,
       deaths: this.local.deaths,
       score: this.local.score,

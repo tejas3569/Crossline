@@ -136,11 +136,12 @@ export class PlayerVisual {
     this.id = entity.id;
     this.name = entity.name;
     this.isBot = Boolean(entity.isBot);
+    this.team = entity.team || (entity.isBot ? 'red' : 'blue');
     this.root = new THREE.Group();
     this.modelContainer = new THREE.Group();
     this.root.add(this.modelContainer);
 
-    this.accentColor = entity.isBot ? 0xff9f43 : 0xff4d4d;
+    this.accentColor = this.team === 'blue' ? 0x3591ff : 0xff4d5a;
     this.mixer = null;
     this.actions = {};
     this.currentAction = null;

@@ -2,14 +2,16 @@ import crypto from 'node:crypto';
 import { MATCH, MSG, PLAYER } from '../shared/constants.js';
 import { getMap } from '../shared/mapData.js';
 import { getWeapon, WEAPON_ORDER } from '../shared/weapons.js';
-import { clamp, getEyeHeight, raycastMap, raycastPlayer, stepMovement } from '../shared/physics.js';
+import { clamp, getEyeHeight, raycastMap, raycastPlayer } from '../shared/physics.js';
 import { createBotName, updateBotAI } from '../shared/botAI.js';
 
 function createInitialWeaponState() {
-  return {
-    rifle: { ammo: getWeapon('rifle').magSize, reserve: getWeapon('rifle').reserveAmmo },
-    sniper: { ammo: getWeapon('sniper').magSize, reserve: getWeapon('sniper').reserveAmmo },
-  };
+  const out = {};
+  for (const id of WEAPON_ORDER) {
+    const w = getWeapon(id);
+    out[id] = { ammo: w.magSize, reserve: w.reserveAmmo };
+  }
+  return out;
 }
 
 export class GameRoom {
@@ -21,6 +23,8 @@ export class GameRoom {
     this.clients = new Map(); // playerId -> ws
     this.entities = new Map(); // id -> player or bot state
     this.nextBotSeq = 1;
+    this.teamScores = { blue: 0, red: 0 };
+    this.timeLeft = MATCH.MATCH_DURATION;
     this.winner = null;
     this.matchEndTimer = 0;
     this.lastEmptyAt = Date.now();
@@ -32,8 +36,19 @@ export class GameRoom {
     return this.clients.size > 0;
   }
 
-  pickSpawn(excludeId = null) {
-    const spawns = this.map.spawns;
+  assignBalancedTeam() {
+    let blue = 0;
+    let red = 0;
+    for (const e of this.entities.values()) {
+      if (e.team === 'blue') blue++;
+      else if (e.team === 'red') red++;
+    }
+    return blue <= red ? 'blue' : 'red';
+  }
+
+  pickSpawn(excludeId = null, team = null) {
+    const teamSpawns = team ? this.map.spawns.filter((s) => !s.team || s.team === team) : [];
+    const spawns = teamSpawns.length > 0 ? teamSpawns : this.map.spawns;
     let best = spawns[Math.floor(Math.random() * spawns.length)];
     let bestMinDist = -1;
 
@@ -41,6 +56,7 @@ export class GameRoom {
       let minDist = Infinity;
       for (const e of this.entities.values()) {
         if (!e.alive || e.id === excludeId) continue;
+        if (team && e.team === team) continue;
         const d = Math.hypot(e.x - sp.x, e.z - sp.z);
         if (d < minDist) minDist = d;
       }
@@ -53,16 +69,19 @@ export class GameRoom {
     return best;
   }
 
-  addHuman(ws, name) {
+  addHuman(ws, name, preferredWeapon = 'rifle') {
     const id = 'p_' + crypto.randomBytes(4).toString('hex');
     const cleanName = String(name || 'SOLDIER').trim().slice(0, 16).replace(/[<>]/g, '') || 'SOLDIER';
-    const sp = this.pickSpawn(id);
+    const team = this.assignBalancedTeam();
+    const weapon = WEAPON_ORDER.includes(preferredWeapon) ? preferredWeapon : 'rifle';
+    const sp = this.pickSpawn(id, team);
     const weapons = createInitialWeaponState();
 
     const entity = {
       id,
       name: cleanName,
       isBot: false,
+      team,
       x: sp.x,
       y: sp.y,
       z: sp.z,
@@ -79,7 +98,7 @@ export class GameRoom {
       alive: true,
       respawnTimer: 0,
       spawnProtect: MATCH.SPAWN_PROTECTION,
-      weapon: 'rifle',
+      weapon,
       weapons,
       reloading: false,
       reloadTimer: 0,
@@ -103,6 +122,8 @@ export class GameRoom {
       mapId: this.mapId,
       botCount: this.targetBotCount,
       scoreLimit: MATCH.SCORE_LIMIT,
+      teamScores: this.teamScores,
+      timeLeft: Math.ceil(this.timeLeft),
       entity: this.serializePlayerSelf(entity),
     });
 
@@ -122,13 +143,15 @@ export class GameRoom {
     while (bots.length < this.targetBotCount) {
       const idx = this.nextBotSeq++;
       const id = `bot_${idx}`;
-      const sp = this.pickSpawn(id);
-      const weapon = idx % 4 === 0 ? 'sniper' : 'rifle';
+      const team = this.assignBalancedTeam();
+      const sp = this.pickSpawn(id, team);
+      const weapon = WEAPON_ORDER[idx % WEAPON_ORDER.length];
       const wDef = getWeapon(weapon);
       const bot = {
         id,
         name: createBotName(idx - 1),
         isBot: true,
+        team,
         x: sp.x,
         y: sp.y,
         z: sp.z,
@@ -181,8 +204,10 @@ export class GameRoom {
   restartMatch() {
     this.winner = null;
     this.matchEndTimer = 0;
+    this.teamScores = { blue: 0, red: 0 };
+    this.timeLeft = MATCH.MATCH_DURATION;
     for (const e of this.entities.values()) {
-      const sp = this.pickSpawn(e.id);
+      const sp = this.pickSpawn(e.id, e.team);
       e.x = sp.x; e.y = sp.y; e.z = sp.z;
       e.vx = 0; e.vy = 0; e.vz = 0;
       e.yaw = sp.yaw; e.pitch = 0;
@@ -209,7 +234,6 @@ export class GameRoom {
     switch (msg.type) {
       case MSG.INPUT: {
         if (!e.alive) return;
-        // Validate and clamp client-predicted state against map bounds / physics sanity
         const maxJumpDelta = 8;
         if (
           typeof msg.x === 'number' &&
@@ -259,7 +283,7 @@ export class GameRoom {
           e.weapon = nextW;
           e.reloading = false;
           e.reloadTimer = 0;
-          e.fireCooldown = Math.max(e.fireCooldown, 0.18);
+          e.fireCooldown = Math.max(e.fireCooldown, 0.16);
         }
         break;
       }
@@ -297,10 +321,9 @@ export class GameRoom {
     const ws = shooter.weapons[shooter.weapon];
     if (!ws || ws.ammo <= 0) return;
 
-    // Consume ammo & apply fire cooldown (server authoritative)
     ws.ammo -= 1;
-    shooter.fireCooldown = wDef.fireInterval * 0.88; // Slight jitter tolerance
-    shooter.spawnProtect = 0; // Firing drops spawn protection
+    shooter.fireCooldown = wDef.fireInterval * 0.88;
+    shooter.spawnProtect = 0;
 
     const ox = shooter.x;
     const oy = shooter.y + getEyeHeight(shooter.crouchAmount || 0);
@@ -320,7 +343,6 @@ export class GameRoom {
 
     this.resolveShot(shooter, ox, oy, oz, dx, dy, dz, wDef);
 
-    // Auto-reload if empty
     if (ws.ammo === 0 && ws.reserve > 0) {
       shooter.reloading = true;
       shooter.reloadTimer = wDef.reloadTime;
@@ -328,58 +350,80 @@ export class GameRoom {
   }
 
   resolveShot(shooter, ox, oy, oz, dx, dy, dz, wDef) {
-    const mapHit = raycastMap(ox, oy, oz, dx, dy, dz, this.map, wDef.range);
-    const maxDist = mapHit ? mapHit.t : wDef.range;
+    const pellets = wDef.pellets || 1;
+    const pSpread = wDef.pelletSpread || 0;
+    const damageByTarget = new Map();
 
-    let hitEntity = null;
-    let hitInfo = null;
+    for (let p = 0; p < pellets; p++) {
+      let pdx = dx;
+      let pdy = dy;
+      let pdz = dz;
+      if (pellets > 1 && p > 0) {
+        pdx += (Math.random() - 0.5) * pSpread;
+        pdy += (Math.random() - 0.5) * pSpread * 0.8;
+        pdz += (Math.random() - 0.5) * pSpread;
+        const plen = Math.hypot(pdx, pdy, pdz) || 1;
+        pdx /= plen; pdy /= plen; pdz /= plen;
+      }
 
-    for (const target of this.entities.values()) {
-      if (target.id === shooter.id || !target.alive) continue;
-      const limit = hitInfo ? hitInfo.t : maxDist;
-      const h = raycastPlayer(ox, oy, oz, dx, dy, dz, target, limit);
-      if (h && (!hitInfo || h.t < hitInfo.t)) {
-        hitEntity = target;
-        hitInfo = h;
+      const mapHit = raycastMap(ox, oy, oz, pdx, pdy, pdz, this.map, wDef.range);
+      const maxDist = mapHit ? mapHit.t : wDef.range;
+
+      let hitEntity = null;
+      let hitInfo = null;
+      for (const target of this.entities.values()) {
+        if (target.id === shooter.id || !target.alive) continue;
+        // Friendly fire off in Team Deathmatch (allow FFA if no team set)
+        if (shooter.team && target.team && shooter.team === target.team) continue;
+        const limit = hitInfo ? hitInfo.t : maxDist;
+        const h = raycastPlayer(ox, oy, oz, pdx, pdy, pdz, target, limit);
+        if (h && (!hitInfo || h.t < hitInfo.t)) {
+          hitEntity = target;
+          hitInfo = h;
+        }
+      }
+
+      const endDist = hitInfo ? hitInfo.t : maxDist;
+      const endX = ox + pdx * endDist;
+      const endY = oy + pdy * endDist;
+      const endZ = oz + pdz * endDist;
+
+      let hitNormal = null;
+      let hitType = 'air';
+      if (hitInfo) {
+        hitNormal = { x: hitInfo.nx, y: hitInfo.ny, z: hitInfo.nz };
+        hitType = 'flesh';
+      } else if (mapHit) {
+        hitNormal = { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz };
+        hitType = 'surface';
+      }
+
+      this.broadcast({
+        type: MSG.SHOT_FX,
+        shooterId: shooter.id,
+        weapon: wDef.id,
+        ox, oy, oz,
+        ex: endX, ey: endY, ez: endZ,
+        nx: hitNormal?.x ?? 0,
+        ny: hitNormal?.y ?? 1,
+        nz: hitNormal?.z ?? 0,
+        hitType,
+        targetId: hitEntity?.id ?? null,
+      });
+
+      if (hitEntity && hitInfo && hitEntity.spawnProtect <= 0) {
+        const prev = damageByTarget.get(hitEntity.id) || { target: hitEntity, dmg: 0, headshot: false };
+        prev.dmg += Math.round(wDef.damage * (hitInfo.headshot ? wDef.headshotMult : 1));
+        prev.headshot = prev.headshot || hitInfo.headshot;
+        damageByTarget.set(hitEntity.id, prev);
       }
     }
 
-    const endDist = hitInfo ? hitInfo.t : maxDist;
-    const endX = ox + dx * endDist;
-    const endY = oy + dy * endDist;
-    const endZ = oz + dz * endDist;
-
-    let hitNormal = null;
-    let hitType = 'air';
-    if (hitInfo) {
-      hitNormal = { x: hitInfo.nx, y: hitInfo.ny, z: hitInfo.nz };
-      hitType = 'flesh';
-    } else if (mapHit) {
-      hitNormal = { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz };
-      hitType = 'surface';
-    }
-
-    this.broadcast({
-      type: MSG.SHOT_FX,
-      shooterId: shooter.id,
-      weapon: wDef.id,
-      ox, oy, oz,
-      ex: endX, ey: endY, ez: endZ,
-      nx: hitNormal?.x ?? 0,
-      ny: hitNormal?.y ?? 1,
-      nz: hitNormal?.z ?? 0,
-      hitType,
-      targetId: hitEntity?.id ?? null,
-    });
-
-    if (hitEntity && hitInfo) {
-      if (hitEntity.spawnProtect > 0) return;
-
-      const dmg = Math.round(wDef.damage * (hitInfo.headshot ? wDef.headshotMult : 1));
+    for (const { target: hitEntity, dmg, headshot } of damageByTarget.values()) {
+      if (!hitEntity.alive) continue;
       hitEntity.hp = Math.max(0, hitEntity.hp - dmg);
       const killed = hitEntity.hp <= 0;
 
-      // Tell shooter immediately for instant crisp hitmarker feedback
       if (!shooter.isBot) {
         const ws = this.clients.get(shooter.id);
         if (ws) {
@@ -387,7 +431,7 @@ export class GameRoom {
             type: MSG.HIT_CONFIRM,
             targetId: hitEntity.id,
             damage: dmg,
-            headshot: hitInfo.headshot,
+            headshot,
             killed,
           });
         }
@@ -401,21 +445,34 @@ export class GameRoom {
 
         shooter.kills += 1;
         shooter.streak += 1;
-        if (hitInfo.headshot) shooter.headshots += 1;
-        shooter.score += hitInfo.headshot ? 125 : 100;
+        if (headshot) shooter.headshots += 1;
+        shooter.score += headshot ? 125 : 100;
+
+        if (shooter.team === 'blue' || shooter.team === 'red') {
+          this.teamScores[shooter.team] += 1;
+        }
 
         this.broadcast({
           type: MSG.KILL_EVENT,
           killerId: shooter.id,
           killerName: shooter.name,
+          killerTeam: shooter.team,
           victimId: hitEntity.id,
           victimName: hitEntity.name,
+          victimTeam: hitEntity.team,
           weapon: wDef.id,
-          headshot: hitInfo.headshot,
+          headshot,
         });
 
-        if (shooter.kills >= MATCH.SCORE_LIMIT && !this.winner) {
-          this.winner = { id: shooter.id, name: shooter.name, kills: shooter.kills, score: shooter.score };
+        const teamWin = this.teamScores[shooter.team] >= MATCH.SCORE_LIMIT;
+        if ((teamWin || shooter.kills >= MATCH.SCORE_LIMIT) && !this.winner) {
+          this.winner = {
+            id: shooter.id,
+            name: shooter.team === 'blue' ? 'BLUE TEAM' : 'RED TEAM',
+            team: shooter.team,
+            kills: this.teamScores[shooter.team],
+            score: shooter.score,
+          };
           this.matchEndTimer = 6.0;
           this.broadcastRoomInfo();
         }
@@ -429,6 +486,21 @@ export class GameRoom {
       if (this.matchEndTimer <= 0) {
         this.restartMatch();
       }
+      return;
+    }
+
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    if (this.timeLeft <= 0 && !this.winner) {
+      const winTeam = this.teamScores.blue >= this.teamScores.red ? 'blue' : 'red';
+      this.winner = {
+        id: winTeam,
+        name: this.teamScores.blue === this.teamScores.red ? 'DRAW' : winTeam === 'blue' ? 'BLUE TEAM' : 'RED TEAM',
+        team: winTeam,
+        kills: this.teamScores[winTeam],
+        score: this.teamScores[winTeam] * 100,
+      };
+      this.matchEndTimer = 6.0;
+      this.broadcastRoomInfo();
       return;
     }
 
@@ -459,7 +531,8 @@ export class GameRoom {
           }
         }
       } else {
-        const fire = updateBotAI(e, all, this.map, dt);
+        const enemies = all.filter((other) => other.team !== e.team);
+        const fire = updateBotAI(e, enemies, this.map, dt);
         if (fire) {
           e.spawnProtect = 0;
           this.resolveShot(e, fire.ox, fire.oy, fire.oz, fire.dx, fire.dy, fire.dz, getWeapon(fire.weapon));
@@ -471,7 +544,7 @@ export class GameRoom {
   }
 
   respawnEntity(e) {
-    const sp = this.pickSpawn(e.id);
+    const sp = this.pickSpawn(e.id, e.team);
     e.x = sp.x; e.y = sp.y; e.z = sp.z;
     e.vx = 0; e.vy = 0; e.vz = 0;
     e.yaw = sp.yaw; e.pitch = 0;
@@ -494,6 +567,7 @@ export class GameRoom {
   serializePlayerSelf(e) {
     return {
       id: e.id,
+      team: e.team,
       hp: e.hp,
       alive: e.alive,
       respawnTimer: Number(Math.max(0, e.respawnTimer).toFixed(2)),
@@ -502,6 +576,7 @@ export class GameRoom {
       reloading: e.reloading,
       kills: e.kills,
       deaths: e.deaths,
+      headshots: e.headshots,
       score: e.score,
       streak: e.streak,
       x: Number(e.x.toFixed(2)),
@@ -520,6 +595,7 @@ export class GameRoom {
         id: e.id,
         name: e.name,
         isBot: e.isBot,
+        team: e.team,
         x: Number(e.x.toFixed(2)),
         y: Number(e.y.toFixed(2)),
         z: Number(e.z.toFixed(2)),
@@ -545,6 +621,8 @@ export class GameRoom {
         type: MSG.SNAPSHOT,
         t: now,
         mapId: this.mapId,
+        teamScores: this.teamScores,
+        timeLeft: Math.ceil(this.timeLeft),
         winner: this.winner,
         self: this.serializePlayerSelf(self),
         entities,
@@ -560,6 +638,8 @@ export class GameRoom {
       botCount: this.targetBotCount,
       humanCount: this.clients.size,
       scoreLimit: MATCH.SCORE_LIMIT,
+      teamScores: this.teamScores,
+      timeLeft: Math.ceil(this.timeLeft),
       winner: this.winner,
     });
   }

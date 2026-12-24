@@ -35,8 +35,11 @@ export class InputController {
       if (!this.enabled || wasDown) return;
 
       if (e.code === 'KeyR') this.cb.onReload?.();
-      else if (e.code === 'Digit1') this.cb.onSwitchWeapon?.('rifle');
-      else if (e.code === 'Digit2') this.cb.onSwitchWeapon?.('sniper');
+      else if (e.code === 'Digit1') this.cb.onSwitchWeapon?.('smg');
+      else if (e.code === 'Digit2') this.cb.onSwitchWeapon?.('rifle');
+      else if (e.code === 'Digit3') this.cb.onSwitchWeapon?.('sniper');
+      else if (e.code === 'Digit4') this.cb.onSwitchWeapon?.('shotgun');
+      else if (e.code === 'Digit5') this.cb.onSwitchWeapon?.('dmr');
       else if (e.code === 'KeyQ') this.cb.onToggleWeapon?.();
     };
 

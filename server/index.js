@@ -190,7 +190,7 @@ wss.on('connection', (ws) => {
         return;
       }
       activeRoom = room;
-      playerId = room.addHuman(ws, msg.name);
+      playerId = room.addHuman(ws, msg.name, msg.weapon);
       return;
     }
 

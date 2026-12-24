@@ -96,14 +96,14 @@ export class NetworkClient {
    * Connects to the server and automatically keeps retrying for at least 90s (105s)
    * if the server is cold-starting (e.g. Render Free plan).
    */
-  connect({ roomCode, name, mapId, botCount }) {
+  connect({ roomCode, name, mapId, botCount, weapon = 'rifle' }) {
     this.cancelTimers();
     this.closeSocketOnly();
     this.intentionalClose = false;
     this.reconnectAttempt = 0;
     this.retryStartAt = Date.now();
     this.roomCode = roomCode;
-    this.lastJoinParams = { roomCode, name, mapId, botCount };
+    this.lastJoinParams = { roomCode, name, mapId, botCount, weapon };
 
     this.fireWakePing();
 
@@ -177,7 +177,7 @@ export class NetworkClient {
   }
 
   openSocketOnce({ isReconnect }) {
-    const { roomCode, name, mapId, botCount } = this.lastJoinParams || {};
+    const { roomCode, name, mapId, botCount, weapon } = this.lastJoinParams || {};
     const wsUrl = this.getWsUrl();
 
     return new Promise((resolve) => {
@@ -216,6 +216,7 @@ export class NetworkClient {
           name,
           mapId,
           botCount,
+          weapon,
         });
         this.startPing();
       };

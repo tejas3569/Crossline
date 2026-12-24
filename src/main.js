@@ -1,27 +1,40 @@
 import './ui/styles.css';
 import { loadSettings, saveSettings } from './game/settings.js';
+import { loadProfile, createFreshProfile, saveProfile, recordProfileEvent } from './game/profile.js';
+import { renderWeaponPreviewImages } from './game/viewmodel.js';
 import { GameEngine } from './game/engine.js';
 import { HudManager } from './ui/hud.js';
 
 const settings = loadSettings();
+let profile = loadProfile();
+settings.playerName = profile.name;
+
 const canvas = document.getElementById('game-canvas');
 const uiRoot = document.getElementById('ui-root');
 
 let engine = null;
 let hud = null;
 
-hud = new HudManager(uiRoot, settings, {
+hud = new HudManager(uiRoot, settings, profile, {
   onPreviewMap: (mapId) => engine?.loadMap(mapId),
   onJoin: (args) => engine?.joinMatch(args),
   onCancelConnect: () => engine?.cancelConnect(),
   onResume: () => engine?.resumeMatch(),
+  onPause: () => engine?.pauseMatch(),
   onLeave: () => engine?.returnToMenu(),
-  onRestart: () => engine?.restartMatch(),
-  onChangeMap: (mapId) => engine?.changeMap(mapId),
+  onSwitchWeapon: (w) => engine?.switchWeapon(w),
   onSaveSettings: (s) => saveSettings(s),
   onSettingsChange: (s) => {
     saveSettings(s);
     engine?.applySettings(s);
+  },
+  onLogout: () => {
+    profile = createFreshProfile();
+    saveProfile(profile);
+    settings.playerName = profile.name;
+    saveSettings(settings);
+    hud.setProfile(profile);
+    hud.showToast('Signed out — fresh guest profile created');
   },
   onTouchMove: (x, y) => engine?.input.setTouchMove(x, y),
   onTouchLook: (dx, dy) => engine?.input.setTouchLookDelta(dx, dy),
@@ -30,9 +43,11 @@ hud = new HudManager(uiRoot, settings, {
   onTouchJump: (v) => engine?.input.setTouchJump(v),
   onTouchCrouchToggle: () => engine?.input.toggleTouchCrouch(),
   onTouchReload: () => engine?.tryReload(),
-  onTouchWeapon: (w) => engine?.switchWeapon(w),
-  onTouchPause: () => engine?.pauseMatch(),
 });
+
+// Generate crisp real 3D gun preview images for all 5 Class Select cards (one-shot, zero FPS cost!)
+const previews = renderWeaponPreviewImages();
+hud.setWeaponPreviews(previews);
 
 engine = new GameEngine(canvas, settings, {
   onHudUpdate: (state) => hud.update(state),
@@ -47,9 +62,18 @@ engine = new GameEngine(canvas, settings, {
   onMapChange: (mapId) => {
     hud.selectedMap = mapId;
   },
+  onMatchStat: (stat, delta) => {
+    const completed = recordProfileEvent(profile, stat, delta);
+    if (completed.length > 0) {
+      for (const task of completed) {
+        hud.showToast(`Task complete: ${task.label} (+${task.xp} XP)`);
+      }
+      hud.refreshTasks();
+      hud.refreshAccount();
+    }
+  },
 });
 
-// Load real CC0 textures, sky HDRI & rigged soldier GLB in background
 engine.loadAssets().catch((err) => {
   console.warn('Asset loading encountered an error:', err);
 });
