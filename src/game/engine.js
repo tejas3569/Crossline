@@ -399,6 +399,7 @@ export class GameEngine {
       name: '',
       isBot: false,
       team: 'blue',
+      weapon: this.selectedWeapon || 'rifle',
       x: 0, y: 0, z: 0, yaw: 0, crouching: false, hp: 100, alive: true,
     };
     this.lobbyHero = new PlayerVisual(dummy, this.soldierTemplate);
@@ -417,6 +418,9 @@ export class GameEngine {
       this.selectedWeapon = weapon;
       this.local.weapon = weapon;
       this.viewmodel.setWeapon(weapon);
+      if (this.lobbyHero) {
+        this.lobbyHero.setState({ ...this.lobbyHero, weapon, hp: 100, alive: true });
+      }
     }
     this.winner = null;
     this.teamScores = { blue: 0, red: 0 };

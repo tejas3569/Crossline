@@ -23,7 +23,7 @@ All 5 Poly Haven sets include **albedo/color + normal + roughness** maps (re-enc
 ### Rigged Character Model (`public/assets/models/`)
 | File | Source | License | Size | Animations Inside GLB | Status |
 | --- | --- | --- | --- | --- | --- |
-| `public/assets/models/soldier.glb` | Three.js official examples repository (`https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Soldier.glb`) | MIT repo (`mrdoob/three.js`; originally sourced from Mixamo example assets) | ~402 KB (Meshopt + WebP 512px) | `Idle`, `Run`, `TPose`, `Walk` | Active for lobby hero, remote players and bots. **Note:** this GLB does **not** include native `Shoot`, `Reload`, `Jump`, `Crouch`, `Hit`, or `Death` clips — procedural layers are noted in Stage 2 (`character-animation`). |
+| `public/assets/models/soldier.glb` | Three.js official examples repository (`https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Soldier.glb`) | MIT repo (`mrdoob/three.js`; originally sourced from Mixamo example assets) | ~402 KB (Meshopt + WebP 512px) | Native: `Idle`, `Walk`, `Run`, `TPose` (49-bone Mixamo rig) | Active for lobby hero, remote players & bots. Weapons are attached directly to the **`mixamorig:RightHand`** bone. Locomotion `timeScale` syncs to horizontal velocity to prevent foot sliding. Upper-body aim pitch (`Spine2`/`Head`), strafe lean, jump leg tuck, crouch knee/hip drop, shoot recoil, reload tilt, hit flinch, and death collapse are layered procedurally since those clips aren't inside this GLB. |
 
 ---
 

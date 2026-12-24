@@ -603,6 +603,8 @@ export class GameRoom {
         pitch: Number(e.pitch.toFixed(3)),
         crouching: e.crouching,
         sprinting: e.sprinting,
+        onGround: e.onGround !== false,
+        reloading: Boolean(e.reloading),
         hp: e.hp,
         alive: e.alive,
         weapon: e.weapon,
