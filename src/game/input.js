@@ -119,7 +119,10 @@ export class InputController {
 
   setTouchLookDelta(dx, dy) {
     if (!this.enabled) return;
-    const base = 0.0052 * this.sensitivity;
+    // Slight acceleration makes slow drags precise for headshots and fast flicks turn 180° easily
+    const mag = Math.hypot(dx, dy);
+    const accel = mag > 10 ? Math.min(1.85, 1 + (mag - 10) * 0.03) : 1.0;
+    const base = 0.0056 * this.sensitivity * accel;
     this.cb.onLook?.(dx * base, dy * base * (this.invertY ? -1 : 1));
   }
 

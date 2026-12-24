@@ -30,10 +30,7 @@ hud = new HudManager(uiRoot, settings, {
   onTouchJump: (v) => engine?.input.setTouchJump(v),
   onTouchCrouchToggle: () => engine?.input.toggleTouchCrouch(),
   onTouchReload: () => engine?.tryReload(),
-  onTouchSwap: () => {
-    const next = engine?.local.weapon === 'rifle' ? 'sniper' : 'rifle';
-    engine?.switchWeapon(next);
-  },
+  onTouchWeapon: (w) => engine?.switchWeapon(w),
   onTouchPause: () => engine?.pauseMatch(),
 });
 

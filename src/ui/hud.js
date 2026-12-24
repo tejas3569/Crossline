@@ -203,23 +203,33 @@ export class HudManager {
           </table>
         </div>
 
-        <!-- Mobile touch controls (touch devices only) -->
+        <!-- Mobile touch controls (deadshot-style minimal ergonomic layout, touch devices only) -->
         <div id="touch-controls" class="touch-controls ${this.isTouch ? '' : 'hidden'}">
+          <div id="touch-move-zone" class="touch-move-zone"></div>
           <div id="touch-look" class="touch-look-zone"></div>
-          <div class="touch-top-actions">
-            <button id="t-btn-scores" class="touch-mini-btn" type="button">SCORES</button>
-            <button id="t-btn-pause" class="touch-mini-btn" type="button">MENU</button>
-          </div>
+
           <div id="touch-joy" class="touch-joystick">
             <div id="touch-knob" class="touch-stick-knob"></div>
           </div>
-          <div class="touch-btn-cluster">
-            <button id="t-btn-reload" class="touch-btn reload" type="button">RLD</button>
-            <button id="t-btn-ads" class="touch-btn ads" type="button">ADS</button>
-            <button id="t-btn-fire" class="touch-btn fire" type="button">FIRE</button>
-            <button id="t-btn-crouch" class="touch-btn crouch" type="button">CRCH</button>
-            <button id="t-btn-jump" class="touch-btn jump" type="button">JMP</button>
-            <button id="t-btn-swap" class="touch-btn swap" type="button">SWAP</button>
+
+          <div class="touch-top-bar-right">
+            <button id="t-btn-w1" class="touch-weapon-pill active" type="button">1</button>
+            <button id="t-btn-w2" class="touch-weapon-pill" type="button">2</button>
+            <button id="t-btn-scores" class="touch-mini-btn" type="button">TAB</button>
+            <button id="t-btn-pause" class="touch-mini-btn" type="button">☰</button>
+          </div>
+
+          <!-- Right thumb action arc: big FIRE (supports drag-to-aim while firing!) -->
+          <button id="t-btn-fire" class="touch-btn fire" type="button">FIRE</button>
+          <button id="t-btn-ads" class="touch-btn ads" type="button">SCOPE</button>
+          <button id="t-btn-jump" class="touch-btn jump" type="button">JUMP</button>
+          <button id="t-btn-crouch" class="touch-btn crouch" type="button">CROUCH</button>
+          <button id="t-btn-reload" class="touch-btn reload" type="button">R</button>
+
+          <!-- Optional portrait hint (dismissible) -->
+          <div id="rotate-hint" class="rotate-hint hidden">
+            <span>Rotate phone sideways for best aiming</span>
+            <button id="btn-rotate-dismiss" type="button">OK</button>
           </div>
         </div>
       </div>
@@ -342,36 +352,62 @@ export class HudManager {
       sbBody: q('sb-body'),
       pauseStatus: q('pause-status'),
       touchControls: q('touch-controls'),
+      touchMoveZone: q('touch-move-zone'),
       touchLook: q('touch-look'),
       touchJoy: q('touch-joy'),
       touchKnob: q('touch-knob'),
+      touchW1: q('t-btn-w1'),
+      touchW2: q('t-btn-w2'),
+      rotateHint: q('rotate-hint'),
     };
   }
 
   bindTouchControls() {
     if (!this.isTouch) return;
 
-    // Left virtual joystick (WASD + sprint when pushed far forward)
+    // Portrait orientation hint (non-blocking, dismissible)
+    let rotateDismissed = false;
+    const checkOrientation = () => {
+      if (!this.el.rotateHint) return;
+      const isPortrait = window.innerHeight > window.innerWidth;
+      this.el.rotateHint.classList.toggle('hidden', !isPortrait || rotateDismissed);
+    };
+    window.addEventListener('resize', checkOrientation);
+    checkOrientation();
+    document.getElementById('btn-rotate-dismiss')?.addEventListener('click', () => {
+      rotateDismissed = true;
+      this.el.rotateHint?.classList.add('hidden');
+    });
+
+    // Floating left virtual joystick (touch ANYWHERE on the left 44% of screen)
     let joyId = null;
     let joyCenter = { x: 0, y: 0 };
-    const maxRadius = 42;
+    const maxRadius = 46;
+    const deadzone = 0.14;
 
     const resetJoy = () => {
       joyId = null;
+      this.el.touchJoy.classList.remove('active');
+      this.el.touchJoy.style.left = '';
+      this.el.touchJoy.style.top = '';
+      this.el.touchJoy.style.bottom = '';
       this.el.touchKnob.style.transform = 'translate(0px, 0px)';
       this.cb.onTouchMove?.(0, 0);
     };
 
-    this.el.touchJoy.addEventListener('touchstart', (e) => {
+    const startJoy = (e) => {
       e.preventDefault();
       if (joyId !== null) return;
       const t = e.changedTouches[0];
       joyId = t.identifier;
-      const rect = this.el.touchJoy.getBoundingClientRect();
-      joyCenter = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-    }, { passive: false });
+      joyCenter = { x: t.clientX, y: t.clientY };
+      this.el.touchJoy.classList.add('active');
+      this.el.touchJoy.style.left = `${t.clientX - 58}px`;
+      this.el.touchJoy.style.top = `${t.clientY - 58}px`;
+      this.el.touchJoy.style.bottom = 'auto';
+    };
 
-    this.el.touchJoy.addEventListener('touchmove', (e) => {
+    const moveJoy = (e) => {
       e.preventDefault();
       for (const t of e.changedTouches) {
         if (t.identifier !== joyId) continue;
@@ -383,17 +419,26 @@ export class HudManager {
           dy = (dy / dist) * maxRadius;
         }
         this.el.touchKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-        // Forward is +y for engine movement, screen up is negative dy
-        this.cb.onTouchMove?.(dx / maxRadius, -dy / maxRadius);
+        let nx = dx / maxRadius;
+        let ny = -dy / maxRadius;
+        if (Math.hypot(nx, ny) < deadzone) {
+          nx = 0;
+          ny = 0;
+        }
+        this.cb.onTouchMove?.(nx, ny);
       }
-    }, { passive: false });
+    };
 
-    this.el.touchJoy.addEventListener('touchend', (e) => {
+    const endJoy = (e) => {
       for (const t of e.changedTouches) {
         if (t.identifier === joyId) resetJoy();
       }
-    });
-    this.el.touchJoy.addEventListener('touchcancel', resetJoy);
+    };
+
+    this.el.touchMoveZone?.addEventListener('touchstart', startJoy, { passive: false });
+    this.el.touchMoveZone?.addEventListener('touchmove', moveJoy, { passive: false });
+    this.el.touchMoveZone?.addEventListener('touchend', endJoy);
+    this.el.touchMoveZone?.addEventListener('touchcancel', resetJoy);
 
     // Right look/aim drag zone
     let lookId = null;
@@ -425,27 +470,66 @@ export class HudManager {
     this.el.touchLook.addEventListener('touchend', endLook);
     this.el.touchLook.addEventListener('touchcancel', endLook);
 
-    // Action buttons
-    const bindHold = (id, onChange) => {
-      const btn = document.getElementById(id);
-      if (!btn) return;
-      btn.addEventListener('touchstart', (e) => {
+    // FIRE button with simultaneous drag-to-aim (huge mobile FPS upgrade!)
+    const fireBtn = document.getElementById('t-btn-fire');
+    if (fireBtn) {
+      let fireId = null;
+      let fireLast = { x: 0, y: 0 };
+      fireBtn.addEventListener('touchstart', (e) => {
         e.preventDefault();
-        btn.classList.add('active');
-        onChange(true);
+        if (fireId !== null) return;
+        const t = e.changedTouches[0];
+        fireId = t.identifier;
+        fireLast = { x: t.clientX, y: t.clientY };
+        fireBtn.classList.add('active');
+        this.cb.onTouchFire?.(true);
       }, { passive: false });
-      const release = (e) => {
+
+      fireBtn.addEventListener('touchmove', (e) => {
         e.preventDefault();
-        btn.classList.remove('active');
-        onChange(false);
+        for (const t of e.changedTouches) {
+          if (t.identifier !== fireId) continue;
+          const dx = t.clientX - fireLast.x;
+          const dy = t.clientY - fireLast.y;
+          fireLast = { x: t.clientX, y: t.clientY };
+          this.cb.onTouchLook?.(dx, dy);
+        }
+      }, { passive: false });
+
+      const releaseFire = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier !== fireId) continue;
+          fireId = null;
+          fireBtn.classList.remove('active');
+          this.cb.onTouchFire?.(false);
+        }
       };
-      btn.addEventListener('touchend', release, { passive: false });
-      btn.addEventListener('touchcancel', release, { passive: false });
-    };
+      fireBtn.addEventListener('touchend', releaseFire, { passive: false });
+      fireBtn.addEventListener('touchcancel', () => {
+        fireId = null;
+        fireBtn.classList.remove('active');
+        this.cb.onTouchFire?.(false);
+      });
+    }
 
-    bindHold('t-btn-fire', (v) => this.cb.onTouchFire?.(v));
-    bindHold('t-btn-jump', (v) => this.cb.onTouchJump?.(v));
+    // Hold Jump
+    const jumpBtn = document.getElementById('t-btn-jump');
+    if (jumpBtn) {
+      jumpBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        jumpBtn.classList.add('active');
+        this.cb.onTouchJump?.(true);
+      }, { passive: false });
+      const releaseJump = (e) => {
+        e.preventDefault();
+        jumpBtn.classList.remove('active');
+        this.cb.onTouchJump?.(false);
+      };
+      jumpBtn.addEventListener('touchend', releaseJump, { passive: false });
+      jumpBtn.addEventListener('touchcancel', releaseJump, { passive: false });
+    }
 
+    // Toggle Scope / ADS
     let adsActive = false;
     document.getElementById('t-btn-ads')?.addEventListener('touchstart', (e) => {
       e.preventDefault();
@@ -454,20 +538,27 @@ export class HudManager {
       this.cb.onTouchAds?.(adsActive);
     }, { passive: false });
 
+    // Toggle Crouch
     document.getElementById('t-btn-crouch')?.addEventListener('touchstart', (e) => {
       e.preventDefault();
       const active = this.cb.onTouchCrouchToggle?.();
       e.currentTarget.classList.toggle('active', Boolean(active));
     }, { passive: false });
 
+    // Reload
     document.getElementById('t-btn-reload')?.addEventListener('touchstart', (e) => {
       e.preventDefault();
       this.cb.onTouchReload?.();
     }, { passive: false });
 
-    document.getElementById('t-btn-swap')?.addEventListener('touchstart', (e) => {
+    // Direct 1-tap weapon switch pills
+    this.el.touchW1?.addEventListener('touchstart', (e) => {
       e.preventDefault();
-      this.cb.onTouchSwap?.();
+      this.cb.onTouchWeapon?.('rifle');
+    }, { passive: false });
+    this.el.touchW2?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.cb.onTouchWeapon?.('sniper');
     }, { passive: false });
 
     document.getElementById('t-btn-pause')?.addEventListener('touchstart', (e) => {
@@ -781,6 +872,8 @@ export class HudManager {
       this.el.weapon.textContent = state.weaponName;
       this.el.slot1.classList.toggle('slot-active', state.weaponId === 'rifle');
       this.el.slot2.classList.toggle('slot-active', state.weaponId === 'sniper');
+      this.el.touchW1?.classList.toggle('active', state.weaponId === 'rifle');
+      this.el.touchW2?.classList.toggle('active', state.weaponId === 'sniper');
       p.weaponName = state.weaponName;
     }
     const ammoStr = state.reloading ? '--' : String(state.ammo);
