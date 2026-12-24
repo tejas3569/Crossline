@@ -84,7 +84,7 @@ export class MaterialLibrary {
           set.roughnessMap.wrapS = THREE.RepeatWrapping;
           set.roughnessMap.wrapT = THREE.RepeatWrapping;
           targetMat.roughnessMap = set.roughnessMap;
-          targetMat.roughness = 1.0;
+          targetMat.roughness = key === 'sand' ? 0.96 : 1.0;
         }
         targetMat.needsUpdate = true;
       }
@@ -113,15 +113,19 @@ export class MaterialLibrary {
           mat.needsUpdate = true;
         }
       }
-      // Apply wood planks PBR maps to tactical crates
+      // Apply wood planks PBR maps (albedo + normal + roughness) to tactical crates
       if (key === 'wood' && set.map) {
         const mat = this.materials.get('crate');
         if (mat) {
           mat.map = set.map;
-          mat.color.setHex(0xc8a376);
+          mat.color.setHex(0xd4b28a);
           if (set.normalMap) {
             mat.normalMap = set.normalMap;
-            mat.normalScale.set(0.8, 0.8);
+            mat.normalScale.set(0.85, 0.85);
+          }
+          if (set.roughnessMap) {
+            mat.roughnessMap = set.roughnessMap;
+            mat.roughness = 1.0;
           }
           mat.needsUpdate = true;
         }

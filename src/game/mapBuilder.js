@@ -79,9 +79,43 @@ function createRampMesh(r, material) {
   return mesh;
 }
 
+function createContactAOTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  // Soft rounded-rectangle ambient occlusion falloff for grounded contact shadows
+  ctx.clearRect(0, 0, size, size);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.14, size / 2, size / 2, size * 0.5);
+  grad.addColorStop(0, 'rgba(18, 14, 10, 0.52)');
+  grad.addColorStop(0.58, 'rgba(18, 14, 10, 0.28)');
+  grad.addColorStop(1, 'rgba(18, 14, 10, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function buildMapGroup(map, materialLib, lowGraphics = false) {
   const group = new THREE.Group();
   const geometries = [];
+  const aoTex = !lowGraphics ? createContactAOTexture() : null;
+  const aoMat = aoTex
+    ? new THREE.MeshBasicMaterial({
+        map: aoTex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    : null;
+  const aoPlaneGeo = aoMat ? new THREE.PlaneGeometry(1, 1) : null;
+  if (aoPlaneGeo) {
+    aoPlaneGeo.rotateX(-Math.PI / 2);
+    geometries.push(aoPlaneGeo);
+  }
 
   // Ground plane
   const floorGeo = new THREE.PlaneGeometry(map.size + 4, map.size + 4);
@@ -132,6 +166,16 @@ export function buildMapGroup(map, materialLib, lowGraphics = false) {
     mesh.receiveShadow = true;
     group.add(mesh);
     geometries.push(geo);
+
+    // Lightweight contact ambient occlusion shadow skirt beneath grounded structures
+    if (aoMat && aoPlaneGeo && b.h >= 0.8 && (b.y === 0 || b.y === 2.4 || b.y === 3.0)) {
+      const pad = Math.min(2.2, Math.max(0.9, b.h * 0.45));
+      const ao = new THREE.Mesh(aoPlaneGeo, aoMat);
+      ao.scale.set(b.w + pad, 1, b.d + pad);
+      ao.position.set(b.x, b.y + 0.015, b.z);
+      ao.renderOrder = 1;
+      group.add(ao);
+    }
   }
 
   // Ramps
@@ -188,6 +232,8 @@ export function buildMapGroup(map, materialLib, lowGraphics = false) {
     group,
     dispose() {
       for (const g of geometries) g.dispose();
+      aoTex?.dispose();
+      aoMat?.dispose();
       ringMat.dispose();
       trimMat.dispose();
       towerMat.dispose();

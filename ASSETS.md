@@ -10,18 +10,20 @@ All external assets bundled under `public/assets/` are verified on disk and list
 | `public/assets/hdri/sky_1k.hdr` | `kloofendal_48d_partly_cloudy_puresky` (1K HDR) | [Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) (`https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr`) | **CC0 1.0** | ~1.4 MB | Active (`RGBELoader` + `PMREMGenerator`; disabled in Low Graphics mode) |
 
 ### 1K PBR Map Textures (`public/assets/textures/`)
+All 5 Poly Haven sets include **albedo/color + normal + roughness** maps (re-encoded with `ffmpeg` for fast free-tier loading):
+
 | Files | Asset ID | Source | License | Total Size | Used For |
 | --- | --- | --- | --- | --- | --- |
-| `concrete_diff_1k.jpg`, `concrete_nor_1k.jpg`, `concrete_rough_1k.jpg` | `concrete_wall_008` (1K JPG) | [Poly Haven](https://polyhaven.com/a/concrete_wall_008) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.46 MB | Arena walls, decks, parapets, jersey barriers |
-| `floor_diff_1k.jpg`, `floor_nor_1k.jpg` | `concrete_floor_worn_001` (1K JPG) | [Poly Haven](https://polyhaven.com/a/concrete_floor_worn_001) (`dl.polyhaven.org`) | **CC0 1.0** | ~230 KB | **Foundry** map floor |
-| `sand_diff_1k.jpg`, `sand_nor_1k.jpg` | `aerial_sand` (1K JPG) | [Poly Haven](https://polyhaven.com/a/aerial_sand) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.16 MB | **Outpost** desert ground |
-| `iron_diff_1k.jpg`, `iron_nor_1k.jpg`, `iron_rough_1k.jpg` | `corrugated_iron` (1K JPG) | [Poly Haven](https://polyhaven.com/a/corrugated_iron) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.93 MB | Shipping containers, ramps, structural metal beams |
-| `wood_diff_1k.jpg`, `wood_nor_1k.jpg` | `wood_planks` (1K JPG) | [Poly Haven](https://polyhaven.com/a/wood_planks) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.26 MB | Tactical cover crates |
+| `concrete_diff_1k.jpg`, `concrete_nor_1k.jpg`, `concrete_rough_1k.jpg` | `concrete_wall_008` (1K JPG) | [Poly Haven](https://polyhaven.com/a/concrete_wall_008) (`dl.polyhaven.org`) | **CC0 1.0** | ~71 KB | Arena walls, decks, parapets, jersey barriers |
+| `floor_diff_1k.jpg`, `floor_nor_1k.jpg`, `floor_rough_1k.jpg` | `concrete_floor_worn_001` (1K JPG) | [Poly Haven](https://polyhaven.com/a/concrete_floor_worn_001) (`dl.polyhaven.org`) | **CC0 1.0** | ~108 KB | **Foundry** map floor |
+| `sand_diff_1k.jpg`, `sand_nor_1k.jpg`, `sand_rough_1k.jpg` | `aerial_sand` (1K JPG) | [Poly Haven](https://polyhaven.com/a/aerial_sand) (`dl.polyhaven.org`) | **CC0 1.0** | ~333 KB | **Outpost** desert ground |
+| `iron_diff_1k.jpg`, `iron_nor_1k.jpg`, `iron_rough_1k.jpg` | `corrugated_iron` (1K JPG) | [Poly Haven](https://polyhaven.com/a/corrugated_iron) (`dl.polyhaven.org`) | **CC0 1.0** | ~161 KB | Shipping containers, ramps, structural metal beams |
+| `wood_diff_1k.jpg`, `wood_nor_1k.jpg`, `wood_rough_1k.jpg` | `wood_planks` (1K JPG) | [Poly Haven](https://polyhaven.com/a/wood_planks) (`dl.polyhaven.org`) | **CC0 1.0** | ~118 KB | Tactical cover crates |
 
 ### Rigged Character Model (`public/assets/models/`)
 | File | Source | License | Size | Animations Inside GLB | Status |
 | --- | --- | --- | --- | --- | --- |
-| `public/assets/models/soldier.glb` | Three.js official examples repository (`https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Soldier.glb`) | MIT repo (`mrdoob/three.js`; originally sourced from Mixamo example assets) | ~2.1 MB | `Idle`, `Run`, `TPose`, `Walk` | Active for remote players and bots. **Note:** this GLB does **not** include `Shoot` or `Death` animation clips, so shooting recoil kick and death collapse are animated procedurally in `src/game/playerModel.js`, with a tactical weapon mesh attached. |
+| `public/assets/models/soldier.glb` | Three.js official examples repository (`https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Soldier.glb`) | MIT repo (`mrdoob/three.js`; originally sourced from Mixamo example assets) | ~402 KB (Meshopt + WebP 512px) | `Idle`, `Run`, `TPose`, `Walk` | Active for lobby hero, remote players and bots. **Note:** this GLB does **not** include native `Shoot`, `Reload`, `Jump`, `Crouch`, `Hit`, or `Death` clips — procedural layers are noted in Stage 2 (`character-animation`). |
 
 ---
 

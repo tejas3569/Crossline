@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { MATCH, MSG, PLAYER } from '../../shared/constants.js';
 import { getMap } from '../../shared/mapData.js';
 import { clamp, getEyeHeight, raycastMap, raycastPlayer, stepMovement } from '../../shared/physics.js';
@@ -43,7 +47,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = !isLow;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.hudEmitAccum = 0;
@@ -54,13 +58,18 @@ export class GameEngine {
     this.camera = new THREE.PerspectiveCamera(settings.fov || 78, window.innerWidth / window.innerHeight, 0.08, 420);
     this.scene.add(this.camera);
 
-    // Lighting
-    this.hemiLight = new THREE.HemisphereLight(0x9cc7f0, 0x9c8266, 0.95);
+    // High-graphics post-processing (subtle bloom + ACES output; bypassed in Low mode for 60 FPS)
+    this.composer = null;
+    this.bloomPass = null;
+    this.setupPostProcessing();
+
+    // Lighting (warm sun key + cool sky / warm sand bounce fill so shadows stay crisp & readable)
+    this.hemiLight = new THREE.HemisphereLight(0xaad2f5, 0xbfa382, 1.25);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff2dc, 2.6);
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.55);
     this.sunLight.castShadow = !settings.lowGraphics;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 160;
     const sExt = 42;
@@ -68,8 +77,9 @@ export class GameEngine {
     this.sunLight.shadow.camera.right = sExt;
     this.sunLight.shadow.camera.top = sExt;
     this.sunLight.shadow.camera.bottom = -sExt;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.radius = 2.6;
     this.scene.add(this.sunLight);
 
     // Core subsystems
@@ -227,6 +237,10 @@ export class GameEngine {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h, false);
+      if (this.composer) {
+        this.composer.setSize(w, h);
+        this.bloomPass?.setSize(w, h);
+      }
     };
     window.addEventListener('resize', this.onResize);
     this.onResize();
@@ -276,6 +290,29 @@ export class GameEngine {
     });
   }
 
+  setupPostProcessing() {
+    if (this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+      this.bloomPass = null;
+    }
+    if (this.settings.lowGraphics) return;
+    try {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      const composer = new EffectComposer(this.renderer);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.35, 0.92);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+      this.bloomPass = bloom;
+    } catch {
+      this.composer = null;
+      this.bloomPass = null;
+    }
+  }
+
   applyEnvironment() {
     if (this.settings.lowGraphics || !this.skyHDRI) {
       this.scene.background = new THREE.Color(this.map.ambientFogColor);
@@ -286,7 +323,7 @@ export class GameEngine {
       }
       this.scene.background = this.skyHDRI;
       this.scene.environment = this.envRT ? this.envRT.texture : null;
-      this.scene.environmentIntensity = 0.52;
+      this.scene.environmentIntensity = 0.88;
     }
   }
 
@@ -308,6 +345,7 @@ export class GameEngine {
     this.sunLight.castShadow = !low;
     this.fx.setLowGraphics(low);
     this.materials.setAnisotropy(low ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy()));
+    this.setupPostProcessing();
     this.applyEnvironment();
     // Rebuild map shadow flags cleanly
     this.loadMap(this.mapId);
@@ -331,13 +369,15 @@ export class GameEngine {
     this.mapGroup = buildMapGroup(this.map, this.materials, this.settings.lowGraphics);
     this.scene.add(this.mapGroup.group);
 
-    this.scene.fog = new THREE.Fog(this.map.ambientFogColor, this.map.fogNear, this.map.fogFar);
+    // Soft atmospheric fog tuned to blend distant towers into the HDRI horizon
+    const fogColor = this.map.id === 'outpost' ? 0xcfd6dc : 0xb8c7d4;
+    this.scene.fog = new THREE.FogExp2(fogColor, this.map.id === 'outpost' ? 0.0085 : 0.01);
     this.sunLight.position.set(this.map.sunDirection.x, this.map.sunDirection.y, this.map.sunDirection.z);
     this.sunLight.color.setHex(this.map.sunColor);
     this.sunLight.intensity = this.map.sunIntensity;
     this.hemiLight.color.setHex(this.map.hemiSky);
     this.hemiLight.groundColor.setHex(this.map.hemiGround);
-    this.hemiLight.intensity = this.map.hemiIntensity;
+    this.hemiLight.intensity = 1.25;
     this.applyEnvironment();
 
     if (!this.online) {
@@ -1196,7 +1236,11 @@ export class GameEngine {
     }
     this.fx.update(dt);
 
-    this.renderer.render(this.scene, this.camera);
+    if (!this.settings.lowGraphics && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     // Throttle DOM HUD updates to ~16 Hz to eliminate main-thread layout thrash / lag
     this.hudEmitAccum += dt;

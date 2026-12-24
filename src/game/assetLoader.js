@@ -65,13 +65,16 @@ export class AssetLoader {
       concreteRough,
       floorDiff,
       floorNor,
+      floorRough,
       sandDiff,
       sandNor,
+      sandRough,
       ironDiff,
       ironNor,
       ironRough,
       woodDiff,
       woodNor,
+      woodRough,
       soldierGLTF,
     ] = await Promise.all([
       this.loadHDRI('/assets/hdri/sky_1k.hdr'),
@@ -80,13 +83,16 @@ export class AssetLoader {
       this.loadTexture('/assets/textures/concrete_rough_1k.jpg', false),
       this.loadTexture('/assets/textures/floor_diff_1k.jpg', true),
       this.loadTexture('/assets/textures/floor_nor_1k.jpg', false),
+      this.loadTexture('/assets/textures/floor_rough_1k.jpg', false),
       this.loadTexture('/assets/textures/sand_diff_1k.jpg', true),
       this.loadTexture('/assets/textures/sand_nor_1k.jpg', false),
+      this.loadTexture('/assets/textures/sand_rough_1k.jpg', false),
       this.loadTexture('/assets/textures/iron_diff_1k.jpg', true),
       this.loadTexture('/assets/textures/iron_nor_1k.jpg', false),
       this.loadTexture('/assets/textures/iron_rough_1k.jpg', false),
       this.loadTexture('/assets/textures/wood_diff_1k.jpg', true),
       this.loadTexture('/assets/textures/wood_nor_1k.jpg', false),
+      this.loadTexture('/assets/textures/wood_rough_1k.jpg', false),
       this.loadGLB('/assets/models/soldier.glb'),
     ]);
 
@@ -94,10 +100,10 @@ export class AssetLoader {
 
     const textures = {};
     if (concreteDiff) textures.concrete = { map: concreteDiff, normalMap: concreteNor, roughnessMap: concreteRough };
-    if (floorDiff) textures.concreteFloor = { map: floorDiff, normalMap: floorNor };
-    if (sandDiff) textures.sand = { map: sandDiff, normalMap: sandNor };
+    if (floorDiff) textures.concreteFloor = { map: floorDiff, normalMap: floorNor, roughnessMap: floorRough };
+    if (sandDiff) textures.sand = { map: sandDiff, normalMap: sandNor, roughnessMap: sandRough };
     if (ironDiff) textures.iron = { map: ironDiff, normalMap: ironNor, roughnessMap: ironRough };
-    if (woodDiff) textures.wood = { map: woodDiff, normalMap: woodNor };
+    if (woodDiff) textures.wood = { map: woodDiff, normalMap: woodNor, roughnessMap: woodRough };
 
     const soldierTemplate = soldierGLTF
       ? {
