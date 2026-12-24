@@ -1062,6 +1062,7 @@ export class GameEngine {
     // Push HUD state
     const w = getWeapon(this.local.weapon);
     const ws = this.local.weapons[this.local.weapon];
+    const rival = (this.scoreboardData || []).find((r) => !r.isSelf);
     this.cb.onHudUpdate?.({
       mode: this.mode,
       fps: this.fps,
@@ -1080,6 +1081,7 @@ export class GameEngine {
       spreadPx: Math.round(6 + (this.weaponSpread * 220) + (Math.hypot(this.local.vx, this.local.vz) * 0.9)),
       damageFlash: this.damageFlash,
       kills: this.local.kills,
+      rivalKills: rival ? rival.kills : 0,
       deaths: this.local.deaths,
       score: this.local.score,
       streak: this.local.streak,

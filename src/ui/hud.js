@@ -8,6 +8,22 @@ function randomRoomCode() {
   return out;
 }
 
+const SVG_ICONS = {
+  pause: `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1"/><rect x="13.8" y="5" width="4.2" height="14" rx="1"/></svg>`,
+  bullet: `<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" style="transform:rotate(32deg)"><path d="M12 2c-1.9 2.2-2.8 4.8-2.8 7.5V19h5.6V9.5C14.8 6.8 13.9 4.2 12 2zM9.2 20.5h5.6V22H9.2z"/></svg>`,
+  scope: `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7.2"/><line x1="12" y1="2.5" x2="12" y2="7.5"/><line x1="12" y1="16.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="7.5" y2="12"/><line x1="16.5" y1="12" x2="21.5" y2="12"/></svg>`,
+  jump: `<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><path d="M12 3.5l7.5 7.5h-4.3v3.2H8.8V11H4.5L12 3.5z"/><rect x="8.8" y="15.6" width="6.4" height="2" rx="0.6"/><rect x="8.8" y="18.8" width="6.4" height="1.8" rx="0.6"/></svg>`,
+  crouch: `<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><circle cx="13.5" cy="5.5" r="2.2"/><path d="M11.6 9.1c.9-.7 2.2-.6 3 .2l2.1 2.2 2.4-.9c.6-.2 1.2.1 1.4.7.2.6-.1 1.2-.7 1.4l-3.2 1.2c-.4.2-.9.1-1.3-.3l-1-1.1-1.6 2.1 2.6 2.1c.5.4.6 1.1.2 1.6l-1.9 2.4c-.4.5-1.1.6-1.6.2-.5-.4-.6-1.1-.2-1.6l1.2-1.5-2.9-2.2-2.7 2.4c-.5.4-1.2.4-1.6-.1s-.4-1.2.1-1.6l3.9-3.4c.1-.1.2-.2.3-.3l1.7-2.6-1.9.4c-.6.1-1.2-.3-1.3-.9-.1-.6.3-1.2.9-1.3l3.1-.6z"/></svg>`,
+  reload: `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.5 11.5A7.6 7.6 0 0117.7 6.8M17.7 6.8V3.5M17.7 6.8h-3.3"/><path d="M19.5 12.5A7.6 7.6 0 016.3 17.2M6.3 17.2v3.3M6.3 17.2h3.3"/><line x1="9.5" y1="14.5" x2="11.5" y2="9.5" stroke-width="1.8"/><line x1="12.5" y1="14.5" x2="14.5" y2="9.5" stroke-width="1.8"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" width="22" height="22" fill="#46d958"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/></svg>`,
+  bullets3: `<svg viewBox="0 0 36 22" width="32" height="20" fill="#e8b83a"><path d="M8 2L3 20h4L12 2zM19 2L14 20h4L23 2zM30 2L25 20h4L34 2z"/></svg>`,
+  gunRifle: `<svg viewBox="0 0 42 16" width="26" height="10" fill="currentColor"><path d="M2 8h9V6h12v1h7l1-1h2v2h7v1h-7v1h-8l-1 4h-3l1-4h-6l-2 4h-3l1-4H8l-4 3H2z"/></svg>`,
+  gunSniper: `<svg viewBox="0 0 48 16" width="30" height="10" fill="currentColor"><path d="M1 10h8V8h10V6h9v2h19v1H29v1h-5l-1 4h-2l.6-4h-5l-1.5 3h-2.5l1-3H9l-5 3H1z"/></svg>`,
+  hsIcon: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/><line x1="2" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="22" y2="12"/></svg>`,
+  rifleCard: `<svg viewBox="0 0 180 72" width="100%" height="68" fill="#1e242c" stroke="#4d5764" stroke-width="1.5"><path d="M18 38l30-8h34v-7h34v7h30l2 3h22v4h-22v4h-20l-4 17-10-1 3-16h-22l-5 15h-10l3-15H54l-24 14-10-4z"/><rect x="86" y="16" width="18" height="7" rx="1" fill="#2c3540"/><rect x="64" y="30" width="22" height="5" fill="#ffae42" opacity="0.8"/></svg>`,
+  sniperCard: `<svg viewBox="0 0 180 72" width="100%" height="68" fill="#3a4a33" stroke="#5f7354" stroke-width="1.5"><path d="M10 42l28-9h34l8-4h34v6h56v4h-56v4H88l-4 13H72l3-13H50L22 54 10 50z"/><rect x="62" y="18" width="44" height="9" rx="3" fill="#1f252c"/><rect x="106" y="16" width="8" height="13" rx="2" fill="#29313a"/><rect x="74" y="27" width="4" height="4" fill="#1f252c"/><rect x="94" y="27" width="4" height="4" fill="#1f252c"/></svg>`,
+};
+
 export class HudManager {
   constructor(root, settings, callbacks = {}) {
     this.root = root;
@@ -117,26 +133,19 @@ export class HudManager {
         </div>
 
         <div class="top-left-bar">
-          <span id="hud-fps" class="hud-pill">60 FPS</span>
-          <span id="hud-net" class="hud-pill">OFFLINE</span>
-          <span id="hud-room" class="hud-pill">ROOM: PUBLIC</span>
+          <button id="btn-hud-pause" class="hud-pause-btn interactive" type="button" title="Menu">${SVG_ICONS.pause}</button>
+          <span id="hud-fps" class="hud-mini-stat">60 FPS</span>
+          <span id="hud-net" class="hud-mini-stat">OFFLINE</span>
+          <span id="hud-room" class="hud-mini-stat hide-mobile">ROOM: PUBLIC</span>
         </div>
 
         <div class="top-center-score">
-          <div>
-            <div class="score-meta">KILLS</div>
-            <div id="hud-kills" class="score-num">0</div>
+          <div class="team-score blue" id="hud-kills">0</div>
+          <div class="center-match-box">
+            <div class="match-mode">FFA · <span id="hud-goal">25</span></div>
+            <div id="hud-streak" class="match-sub">0 STREAK</div>
           </div>
-          <div style="width:1px;height:28px;background:rgba(255,255,255,0.14);"></div>
-          <div>
-            <div class="score-meta">GOAL</div>
-            <div id="hud-goal" class="score-num" style="color:#eef3f7;">25</div>
-          </div>
-          <div style="width:1px;height:28px;background:rgba(255,255,255,0.14);"></div>
-          <div>
-            <div class="score-meta">STREAK</div>
-            <div id="hud-streak" class="score-num" style="color:#4dffb8;">0</div>
-          </div>
+          <div class="team-score red" id="hud-rival">0</div>
         </div>
 
         <div id="kill-feed" class="kill-feed"></div>
@@ -155,26 +164,28 @@ export class HudManager {
         </div>
         <div id="hitmarker" class="hitmarker"></div>
 
-        <!-- Health -->
+        <!-- Health (clean minimal bar like ref1) -->
         <div id="hp-panel" class="bottom-left-hp">
-          <div class="hp-top">
-            <span class="hp-label">HEALTH</span>
+          <div class="hp-row-clean">
+            <span class="hp-plus">${SVG_ICONS.plus}</span>
             <span id="hud-hp" class="hp-val">100</span>
+            <span class="hp-label">HP</span>
           </div>
           <div class="hp-bar"><div id="hp-fill" class="hp-fill" style="width:100%;"></div></div>
-          <div id="hud-stance" class="stance-row">READY</div>
+          <div id="hud-stance" class="stance-row hide-mobile">READY</div>
         </div>
 
-        <!-- Ammo -->
+        <!-- Ammo (clean minimal counter + yellow bullets like ref1) -->
         <div class="bottom-right-ammo">
-          <div id="hud-weapon" class="weapon-name">VEX-47</div>
-          <div class="ammo-val">
-            <span id="hud-ammo">30</span>
+          <div class="ammo-caption">Ammo</div>
+          <div class="ammo-row-clean">
+            <span id="hud-ammo" class="ammo-val">30</span>
             <span class="ammo-reserve">/ <span id="hud-reserve">150</span></span>
+            <span class="ammo-bullets">${SVG_ICONS.bullets3}</span>
           </div>
-          <div class="slot-row">
-            <span id="slot-1" class="slot-active">[1] RIFLE</span>
-            <span id="slot-2">[2] SNIPER</span>
+          <div class="slot-row hide-mobile">
+            <span id="slot-1" class="slot-active">[1] VEX-47</span>
+            <span id="slot-2">[2] KESTREL-9</span>
           </div>
         </div>
 
@@ -203,7 +214,7 @@ export class HudManager {
           </table>
         </div>
 
-        <!-- Mobile touch controls (deadshot-style minimal ergonomic layout, touch devices only) -->
+        <!-- Mobile touch controls (exact ref1 circular translucent icon layout, touch devices only) -->
         <div id="touch-controls" class="touch-controls ${this.isTouch ? '' : 'hidden'}">
           <div id="touch-move-zone" class="touch-move-zone"></div>
           <div id="touch-look" class="touch-look-zone"></div>
@@ -212,25 +223,44 @@ export class HudManager {
             <div id="touch-knob" class="touch-stick-knob"></div>
           </div>
 
-          <div class="touch-top-bar-right">
-            <button id="t-btn-w1" class="touch-weapon-pill active" type="button">1</button>
-            <button id="t-btn-w2" class="touch-weapon-pill" type="button">2</button>
-            <button id="t-btn-scores" class="touch-mini-btn" type="button">TAB</button>
-            <button id="t-btn-pause" class="touch-mini-btn" type="button">☰</button>
-          </div>
+          <!-- Left-side secondary FIRE button (exact ref1 mid-left bullet circle) -->
+          <button id="t-btn-fire-left" class="touch-btn fire-left" type="button" aria-label="Fire">${SVG_ICONS.bullet}</button>
 
-          <!-- Right thumb action arc: big FIRE (supports drag-to-aim while firing!) -->
-          <button id="t-btn-fire" class="touch-btn fire" type="button">FIRE</button>
-          <button id="t-btn-ads" class="touch-btn ads" type="button">SCOPE</button>
-          <button id="t-btn-jump" class="touch-btn jump" type="button">JUMP</button>
-          <button id="t-btn-crouch" class="touch-btn crouch" type="button">CROUCH</button>
-          <button id="t-btn-reload" class="touch-btn reload" type="button">R</button>
+          <!-- Right-side circular icon controls matching ref1 -->
+          <button id="t-btn-fire" class="touch-btn fire" type="button" aria-label="Fire">${SVG_ICONS.bullet}</button>
+          <button id="t-btn-ads" class="touch-btn ads" type="button" aria-label="Scope">${SVG_ICONS.scope}</button>
+          <button id="t-btn-jump" class="touch-btn jump" type="button" aria-label="Jump">${SVG_ICONS.jump}</button>
+          <button id="t-btn-crouch" class="touch-btn crouch" type="button" aria-label="Crouch">${SVG_ICONS.crouch}</button>
+          <button id="t-btn-reload" class="touch-btn reload" type="button" aria-label="Reload">${SVG_ICONS.reload}</button>
 
-          <!-- Optional portrait hint (dismissible) -->
           <div id="rotate-hint" class="rotate-hint hidden">
-            <span>Rotate phone sideways for best aiming</span>
+            <span>Rotate phone sideways to play</span>
             <button id="btn-rotate-dismiss" type="button">OK</button>
           </div>
+        </div>
+      </div>
+
+      <!-- SELECT CLASS OVERLAY (ref2 style, accessible from pause menu on mobile & laptop) -->
+      <div id="class-overlay" class="modal-overlay hidden">
+        <div class="class-screen">
+          <h2 class="class-title">SELECT CLASS</h2>
+          <div class="class-grid">
+            <button class="class-card active" data-weapon="rifle" type="button">
+              <div class="class-art">${SVG_ICONS.rifleCard}</div>
+              <div class="class-name">Assault Rifle</div>
+              <div class="class-stat">VEX-47</div>
+              <div class="class-stat">Range: Medium</div>
+              <div class="class-stat">Ammo: 30</div>
+            </button>
+            <button class="class-card" data-weapon="sniper" type="button">
+              <div class="class-art">${SVG_ICONS.sniperCard}</div>
+              <div class="class-name">Sniper Rifle</div>
+              <div class="class-stat">KESTREL-9</div>
+              <div class="class-stat">Range: Long</div>
+              <div class="class-stat">Ammo: 5</div>
+            </button>
+          </div>
+          <button id="btn-close-class" class="btn btn-primary" style="max-width:240px;margin:20px auto 0;display:flex;">CLOSE</button>
         </div>
       </div>
 
@@ -240,6 +270,10 @@ export class HudManager {
           <div class="modal-title">PAUSED</div>
           <div id="pause-status" class="score-meta" style="margin-bottom:14px;"></div>
           <button id="btn-resume" class="btn btn-primary" style="margin-bottom:8px;">RESUME</button>
+          <div class="row-2" style="margin-bottom:8px;">
+            <button id="btn-open-class" class="btn btn-sm">SELECT CLASS</button>
+            <button id="btn-pause-scores" class="btn btn-sm">SCOREBOARD</button>
+          </div>
           <div class="row-2" style="margin-bottom:8px;">
             <button id="btn-copy-pause" class="btn btn-sm">COPY ROOM LINK</button>
             <button id="btn-pause-settings" class="btn btn-sm">SETTINGS</button>
@@ -322,8 +356,10 @@ export class HudManager {
       net: q('hud-net'),
       room: q('hud-room'),
       kills: q('hud-kills'),
+      rival: q('hud-rival'),
       goal: q('hud-goal'),
       streak: q('hud-streak'),
+      classOverlay: q('class-overlay'),
       killFeed: q('kill-feed'),
       crosshair: q('crosshair'),
       chTop: q('ch-top'),
@@ -337,7 +373,6 @@ export class HudManager {
       hp: q('hud-hp'),
       hpFill: q('hp-fill'),
       stance: q('hud-stance'),
-      weapon: q('hud-weapon'),
       ammo: q('hud-ammo'),
       reserve: q('hud-reserve'),
       slot1: q('slot-1'),
@@ -545,30 +580,37 @@ export class HudManager {
       e.currentTarget.classList.toggle('active', Boolean(active));
     }, { passive: false });
 
+      // Left-side secondary FIRE button (ref1 mid-left bullet circle)
+    const fireLeftBtn = document.getElementById('t-btn-fire-left');
+    if (fireLeftBtn) {
+      let leftFireId = null;
+      fireLeftBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (leftFireId !== null) return;
+        leftFireId = e.changedTouches[0].identifier;
+        fireLeftBtn.classList.add('active');
+        this.cb.onTouchFire?.(true);
+      }, { passive: false });
+      const releaseLeft = (e) => {
+        for (const t of e.changedTouches) {
+          if (t.identifier !== leftFireId) continue;
+          leftFireId = null;
+          fireLeftBtn.classList.remove('active');
+          this.cb.onTouchFire?.(false);
+        }
+      };
+      fireLeftBtn.addEventListener('touchend', releaseLeft, { passive: false });
+      fireLeftBtn.addEventListener('touchcancel', () => {
+        leftFireId = null;
+        fireLeftBtn.classList.remove('active');
+        this.cb.onTouchFire?.(false);
+      });
+    }
+
     // Reload
     document.getElementById('t-btn-reload')?.addEventListener('touchstart', (e) => {
       e.preventDefault();
       this.cb.onTouchReload?.();
-    }, { passive: false });
-
-    // Direct 1-tap weapon switch pills
-    this.el.touchW1?.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      this.cb.onTouchWeapon?.('rifle');
-    }, { passive: false });
-    this.el.touchW2?.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      this.cb.onTouchWeapon?.('sniper');
-    }, { passive: false });
-
-    document.getElementById('t-btn-pause')?.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      this.cb.onTouchPause?.();
-    }, { passive: false });
-
-    document.getElementById('t-btn-scores')?.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      this.scoreboardHeld = !this.scoreboardHeld;
     }, { passive: false });
   }
 
@@ -629,6 +671,33 @@ export class HudManager {
     document.getElementById('btn-close-settings').addEventListener('click', () => this.toggleSettings(false));
 
     document.getElementById('btn-resume').addEventListener('click', () => this.cb.onResume?.());
+    document.getElementById('btn-hud-pause')?.addEventListener('click', () => this.cb.onTouchPause?.());
+    document.getElementById('btn-hud-pause')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.cb.onTouchPause?.();
+    }, { passive: false });
+    document.getElementById('btn-open-class')?.addEventListener('click', () => {
+      this.el.pause.classList.add('hidden');
+      this.el.classOverlay.classList.remove('hidden');
+    });
+    document.getElementById('btn-close-class')?.addEventListener('click', () => {
+      this.el.classOverlay.classList.add('hidden');
+      this.el.pause.classList.remove('hidden');
+    });
+    document.getElementById('btn-pause-scores')?.addEventListener('click', () => {
+      this.scoreboardHeld = !this.scoreboardHeld;
+      this.el.pause.classList.add('hidden');
+      this.cb.onResume?.();
+    });
+    this.root.querySelectorAll('.class-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const w = card.dataset.weapon;
+        this.root.querySelectorAll('.class-card').forEach((c) => c.classList.toggle('active', c === card));
+        this.cb.onTouchWeapon?.(w);
+        this.el.classOverlay.classList.add('hidden');
+        this.cb.onResume?.();
+      });
+    });
     document.getElementById('btn-leave').addEventListener('click', () => this.cb.onLeave?.());
     document.getElementById('btn-restart').addEventListener('click', () => {
       this.cb.onRestart?.();
@@ -731,6 +800,7 @@ export class HudManager {
     this.el.hud.classList.toggle('hidden', mode === 'menu');
     if (mode === 'menu') {
       this.el.pause.classList.add('hidden');
+      this.el.classOverlay?.classList.add('hidden');
       this.el.killFeed.innerHTML = '';
     }
   }
@@ -795,12 +865,12 @@ export class HudManager {
     if (evt.isSelfKiller) item.classList.add('self-kill');
     else if (evt.isSelfVictim) item.classList.add('self-death');
 
-    const wLabel = evt.weapon === 'sniper' ? 'KESTREL' : 'VEX-47';
+    const wIcon = evt.weapon === 'sniper' ? SVG_ICONS.gunSniper : SVG_ICONS.gunRifle;
     item.innerHTML = `
-      <span>${evt.killerName}</span>
-      <span class="kf-weapon">${wLabel}</span>
-      ${evt.headshot ? '<span class="kf-hs">HS</span>' : ''}
-      <span style="color:#b8c5d3;">${evt.victimName}</span>
+      <span class="kf-killer">${evt.killerName}</span>
+      <span class="kf-weapon-icon">${wIcon}</span>
+      ${evt.headshot ? `<span class="kf-hs">${SVG_ICONS.hsIcon}</span>` : ''}
+      <span class="kf-victim">${evt.victimName}</span>
     `;
     this.el.killFeed.prepend(item);
     while (this.el.killFeed.children.length > 5) {
@@ -839,12 +909,17 @@ export class HudManager {
       this.el.kills.textContent = String(state.kills);
       p.kills = state.kills;
     }
+    const rKills = state.rivalKills ?? 0;
+    if (p.rivalKills !== rKills) {
+      this.el.rival.textContent = String(rKills);
+      p.rivalKills = rKills;
+    }
     if (p.scoreLimit !== state.scoreLimit) {
       this.el.goal.textContent = String(state.scoreLimit);
       p.scoreLimit = state.scoreLimit;
     }
     if (p.streak !== state.streak) {
-      this.el.streak.textContent = String(state.streak);
+      this.el.streak.textContent = `${state.streak} STREAK`;
       p.streak = state.streak;
     }
 
@@ -868,13 +943,11 @@ export class HudManager {
       p.stance = stance;
     }
 
-    if (p.weaponName !== state.weaponName) {
-      this.el.weapon.textContent = state.weaponName;
+    if (p.weaponId !== state.weaponId) {
       this.el.slot1.classList.toggle('slot-active', state.weaponId === 'rifle');
       this.el.slot2.classList.toggle('slot-active', state.weaponId === 'sniper');
-      this.el.touchW1?.classList.toggle('active', state.weaponId === 'rifle');
-      this.el.touchW2?.classList.toggle('active', state.weaponId === 'sniper');
-      p.weaponName = state.weaponName;
+      this.root.querySelectorAll('.class-card').forEach((c) => c.classList.toggle('active', c.dataset.weapon === state.weaponId));
+      p.weaponId = state.weaponId;
     }
     const ammoStr = state.reloading ? '--' : String(state.ammo);
     if (p.ammoStr !== ammoStr) {
