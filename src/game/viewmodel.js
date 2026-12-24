@@ -9,12 +9,30 @@ function makeBox(w, h, d, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
 }
 
 function addHands(g, gripZ, foreZ) {
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x20252b, roughness: 0.88 });
-  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x3b536b, roughness: 0.82 });
-  g.add(makeBox(0.065, 0.07, 0.12, gloveMat, 0.0, -0.09, gripZ, 0.2));
-  g.add(makeBox(0.085, 0.085, 0.25, sleeveMat, 0.03, -0.15, gripZ + 0.17, -0.25, -0.18));
-  g.add(makeBox(0.065, 0.065, 0.11, gloveMat, -0.015, -0.048, foreZ, -0.1));
-  g.add(makeBox(0.082, 0.082, 0.24, sleeveMat, -0.10, -0.12, foreZ + 0.13, -0.2, 0.42));
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.85, metalness: 0.08 });
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x363e48, roughness: 0.65, metalness: 0.22 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x354d66, roughness: 0.84, metalness: 0.05 });
+  const cuffMat = new THREE.MeshStandardMaterial({ color: 0x1b2128, roughness: 0.9 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd0a282, roughness: 0.88 });
+
+  // Right gloved hand gripping pistol grip + knuckle guard + wrist cuff + forearm
+  g.add(makeBox(0.068, 0.072, 0.115, gloveMat, 0.0, -0.088, gripZ, 0.22));
+  g.add(makeBox(0.072, 0.022, 0.058, padMat, 0.0, -0.058, gripZ - 0.015, 0.22));
+  g.add(makeBox(0.024, 0.055, 0.032, gloveMat, -0.036, -0.068, gripZ - 0.015, 0.35)); // thumb
+  g.add(makeBox(0.074, 0.074, 0.04, cuffMat, 0.012, -0.112, gripZ + 0.075, -0.22, -0.15));
+  g.add(makeBox(0.088, 0.088, 0.28, sleeveMat, 0.038, -0.158, gripZ + 0.21, -0.26, -0.18));
+
+  // Left gloved support hand cradling handguard/forend + thumb over rail + wrist cuff + forearm
+  const leftHand = new THREE.Group();
+  leftHand.position.set(-0.02, -0.048, foreZ);
+  leftHand.add(makeBox(0.068, 0.064, 0.115, gloveMat, 0, 0, 0, -0.12));
+  leftHand.add(makeBox(0.064, 0.02, 0.056, padMat, -0.008, 0.028, -0.01, -0.12));
+  leftHand.add(makeBox(0.026, 0.024, 0.068, skinMat, 0.03, 0.045, -0.02, 0.0, 0.22)); // thumb tip
+  leftHand.add(makeBox(0.074, 0.072, 0.04, cuffMat, -0.035, -0.03, 0.072, -0.18, 0.38));
+  leftHand.add(makeBox(0.084, 0.084, 0.28, sleeveMat, -0.105, -0.078, 0.18, -0.22, 0.44));
+  g.add(leftHand);
+  g.userData.leftHand = leftHand;
+  g.userData.leftHandRest = leftHand.position.clone();
 }
 
 export function buildWeaponMesh(weaponId, includeHands = true) {
@@ -201,26 +219,39 @@ export class ViewmodelController {
       this.root.add(m);
     }
 
-    // Muzzle flash mesh attached inside root
-    this.flashMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.11, 0),
-      new THREE.MeshBasicMaterial({
-        color: 0xffd27a,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
+    // Starburst muzzle flash planes + core glow attached inside root
+    this.flashMesh = new THREE.Group();
+    const flashCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff0b8,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flashOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xffa03a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), flashCoreMat);
+    const fin1 = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.09), flashOuterMat);
+    const fin2 = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.26), flashOuterMat);
+    fin1.rotation.y = Math.PI / 2;
+    fin2.rotation.y = Math.PI / 2;
+    this.flashMesh.add(core, fin1, fin2);
+    this.flashMaterials = [flashCoreMat, flashOuterMat];
     this.root.add(this.flashMesh);
 
     this.activeWeapon = 'rifle';
+    // Raised & slightly forward for crisp silhouette showing gloved hands and weapon details
     this.hipPos = {
-      smg: new THREE.Vector3(0.22, -0.21, -0.28),
-      rifle: new THREE.Vector3(0.24, -0.22, -0.34),
-      sniper: new THREE.Vector3(0.24, -0.22, -0.36),
-      shotgun: new THREE.Vector3(0.24, -0.22, -0.32),
-      dmr: new THREE.Vector3(0.24, -0.22, -0.34),
+      smg: new THREE.Vector3(0.21, -0.165, -0.28),
+      rifle: new THREE.Vector3(0.22, -0.17, -0.34),
+      sniper: new THREE.Vector3(0.23, -0.175, -0.38),
+      shotgun: new THREE.Vector3(0.22, -0.17, -0.33),
+      dmr: new THREE.Vector3(0.22, -0.17, -0.35),
     };
     this.adsPos = {
       smg: new THREE.Vector3(0, -0.09, -0.18),
@@ -266,10 +297,20 @@ export class ViewmodelController {
     if (model && model.userData.muzzleLocal) {
       this.flashMesh.position.copy(model.userData.muzzleLocal);
       this.flashMesh.rotation.z = Math.random() * Math.PI * 2;
-      const s = heavy ? 1.5 : 0.92;
-      this.flashMesh.scale.set(s, s, s * 1.4);
-      this.flashMesh.material.opacity = 0.95;
+      const s = heavy ? 1.55 : 1.05;
+      this.flashMesh.scale.set(s, s, s * 1.45);
+      for (const m of this.flashMaterials) m.opacity = 0.96;
     }
+  }
+
+  getEjectWorldPos(out = new THREE.Vector3()) {
+    const model = this.models[this.activeWeapon];
+    if (model) {
+      out.set(0.06, 0.035, -0.05);
+      model.localToWorld(out);
+      return out;
+    }
+    return this.camera.getWorldPosition(out);
   }
 
   getMuzzleWorldPos(out = new THREE.Vector3()) {
@@ -300,9 +341,22 @@ export class ViewmodelController {
 
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
-      this.flashMesh.material.opacity = Math.max(0, this.flashTimer / 0.048);
+      const op = Math.max(0, this.flashTimer / 0.048);
+      for (const m of this.flashMaterials) m.opacity = op;
     } else {
-      this.flashMesh.material.opacity = 0;
+      for (const m of this.flashMaterials) m.opacity = 0;
+    }
+
+    // Multi-phase left-hand reload motion (drops off handguard to swap mag, returns cleanly)
+    const activeModel = this.models[this.activeWeapon];
+    if (activeModel?.userData?.leftHand && activeModel.userData.leftHandRest) {
+      const rest = activeModel.userData.leftHandRest;
+      if (reloading) {
+        const drop = Math.sin(reloadProgress * Math.PI);
+        activeModel.userData.leftHand.position.set(rest.x + 0.015 * drop, rest.y - 0.16 * drop, rest.z + 0.11 * drop);
+      } else {
+        activeModel.userData.leftHand.position.copy(rest);
+      }
     }
 
     const moveFactor = onGround ? Math.min(1, speed / 9.5) : 0.15;

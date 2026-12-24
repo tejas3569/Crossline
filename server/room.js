@@ -408,6 +408,7 @@ export class GameRoom {
         ny: hitNormal?.y ?? 1,
         nz: hitNormal?.z ?? 0,
         hitType,
+        surfaceMat: mapHit?.mat || '',
         targetId: hitEntity?.id ?? null,
       });
 

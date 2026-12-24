@@ -653,15 +653,19 @@ export class GameEngine {
       if (vis) vis.triggerShoot();
       this.fx.spawnMuzzleFlash(start, false);
       this.fx.spawnTracer(start, { x: msg.ex, y: msg.ey, z: msg.ez }, w.tracerColor);
-      const dist = Math.hypot(msg.ox - this.local.x, msg.oz - this.local.z);
-      this.audio.playShot(msg.weapon, dist);
+      const dx = msg.ox - this.local.x;
+      const dz = msg.oz - this.local.z;
+      const dist = Math.hypot(dx, dz);
+      const pan = dist > 0.5 ? (dx * Math.cos(this.local.yaw) - dz * Math.sin(this.local.yaw)) / dist : 0;
+      this.audio.playShot(msg.weapon, dist, pan);
     }
 
     if (msg.hitType === 'surface' || msg.hitType === 'flesh') {
       this.fx.spawnImpact(
         { x: msg.ex, y: msg.ey, z: msg.ez },
         { x: msg.nx, y: msg.ny, z: msg.nz },
-        msg.hitType
+        msg.hitType,
+        msg.surfaceMat || ''
       );
     }
   }
@@ -863,6 +867,18 @@ export class GameEngine {
     this.weaponSpread = Math.min(0.05, this.weaponSpread + 0.012);
 
     const muzzlePos = this.viewmodel.getMuzzleWorldPos();
+    const ejectPos = this.viewmodel.getEjectWorldPos();
+    this.fx.spawnShellCasing(
+      ejectPos,
+      { x: Math.cos(this.local.yaw), y: 0, z: -Math.sin(this.local.yaw) },
+      { x: 0, y: 1, z: 0 },
+      w.id
+    );
+    if (!this.settings.lowGraphics) {
+      this.fx.flashLight.position.copy(muzzlePos);
+      this.fx.flashLight.intensity = 3.8;
+      this.fx.flashTimer = 0.05;
+    }
 
     if (this.online) {
       // Visual tracer immediately; server decides authoritative hit/damage/score
@@ -928,7 +944,7 @@ export class GameEngine {
         prev.headshot = prev.headshot || hitInfo.headshot;
         damageByTarget.set(hitEntity.id, prev);
       } else if (mapHit && p < 3) {
-        this.fx.spawnImpact(endPos, { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz }, 'surface');
+        this.fx.spawnImpact(endPos, { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz }, 'surface', mapHit.mat || '');
       }
     }
 
@@ -1036,8 +1052,11 @@ export class GameEngine {
           const mPos = vis ? vis.getMuzzleWorldPos() : null;
           if (vis) vis.triggerShoot();
           if (mPos) this.fx.spawnMuzzleFlash(mPos, false);
-          const dist = Math.hypot(bot.x - this.local.x, bot.z - this.local.z);
-          this.audio.playShot(fire.weapon, dist);
+          const dx = bot.x - this.local.x;
+          const dz = bot.z - this.local.z;
+          const dist = Math.hypot(dx, dz);
+          const pan = dist > 0.5 ? (dx * Math.cos(this.local.yaw) - dz * Math.sin(this.local.yaw)) / dist : 0;
+          this.audio.playShot(fire.weapon, dist, pan);
           this.resolveOfflineShot(bot, fire.ox, fire.oy, fire.oz, fire.dx, fire.dy, fire.dz, getWeapon(fire.weapon), mPos);
         }
       }

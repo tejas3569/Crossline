@@ -40,8 +40,8 @@ All 5 Poly Haven sets include **albedo/color + normal + roughness** maps (re-enc
 
 ## 3. Procedural In-Code Assets
 
-- **First-person weapons (`VEX-47` rifle & `KESTREL-9` bolt-action sniper):** Multi-part Three.js geometry with sights, scopes, hands/sleeves, idle sway, walk bob, sprint tilt, ADS interpolation, recoil kick, reload tilt, and muzzle flash (`src/game/viewmodel.js`).
+- **First-person weapons & gloved hands (all 5 classes: `VIPER-40` SMG, `VEX-47` rifle, `KESTREL-3` sniper, `BREACHER-2` shotgun, `MARKSMAN-8` semi-auto sniper):** Multi-part Three.js geometry with sights/scopes, gloved hands with knuckle padding, wrist cuffs, and forearms, idle sway, walk bob, sprint tilt, ADS interpolation, recoil kick, multi-phase reload animation, and starburst muzzle flash (`src/game/viewmodel.js`).
 - **Procedural fallback soldier:** Articulated box-rig soldier used automatically if `soldier.glb` fails to load (`src/game/playerModel.js`).
 - **Fallback canvas textures:** Deterministic noise/panel textures shown immediately on boot and upgraded smoothly as soon as Poly Haven 1K maps finish loading (`src/game/materials.js`).
-- **Sound effects:** Synthesized in real time via Web Audio API (`src/game/audio.js`) — rifle crack, sniper boom + bolt click, reload clicks, footsteps, landing thud, hit marker ticks, headshot ping, kill chime, damage thump, and empty-mag click. No external audio files required.
-- **Combat VFX:** Pooled additive tracers, muzzle flash light/mesh, spark/dust/blood particles, and capped ring-buffer bullet decals (`src/game/fx.js`).
+- **Positional Web Audio sound effects:** Synthesized in real time via Web Audio API (`src/game/audio.js`) — stereo-panned distance-muffled shots for all 5 weapon classes, subtle brass casing clink, bolt cycle, reload clicks, footsteps, landing thud, hit marker ticks, headshot ping, kill chime, damage thump, and empty-mag click. No external audio files required.
+- **Combat VFX:** Pooled additive tracers, starburst muzzle flash + dynamic point light (High graphics), spinning bouncing brass shell casings (High graphics), surface-aware sparks/concrete dust/wood splinters/hit particles, and capped ring-buffer crater bullet-hole decals (`src/game/fx.js`).

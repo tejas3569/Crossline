@@ -44,69 +44,111 @@ export class AudioEngine {
     return buf;
   }
 
-  playShot(weaponId, distance = 0) {
+  /**
+   * Positional shot SFX: stereo panning relative to camera yaw + distance attenuation + air muffling.
+   */
+  playShot(weaponId, distance = 0, pan = 0) {
     if (!this.ctx || !this.master || this.volume <= 0.001) return;
     const now = this.ctx.currentTime;
     const atten = distance > 0 ? Math.max(0.08, 1 / (1 + distance * 0.065)) : 1.0;
 
-    if (weaponId === 'sniper') {
-      // Heavy crack + low boom
+    // Optional StereoPannerNode for crisp directional awareness
+    let outNode = this.master;
+    if (Math.abs(pan) > 0.01 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.95, Math.min(0.95, pan));
+      panner.connect(this.master);
+      outNode = panner;
+    }
+
+    const airCutoff = distance > 0 ? Math.max(550, 2600 - distance * 36) : 2600;
+
+    if (weaponId === 'sniper' || weaponId === 'dmr') {
       const noise = this.ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1100, now);
+      filter.frequency.setValueAtTime(Math.min(airCutoff, 1150), now);
       filter.frequency.exponentialRampToValueAtTime(280, now + 0.34);
       filter.Q.value = 0.7;
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.68 * atten, now);
+      gain.gain.setValueAtTime((weaponId === 'sniper' ? 0.7 : 0.52) * atten, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-      noise.connect(filter).connect(gain).connect(this.master);
+      noise.connect(filter).connect(gain).connect(outNode);
       noise.start(now);
       noise.stop(now + 0.45);
 
       const osc = this.ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(165, now);
+      osc.frequency.setValueAtTime(weaponId === 'sniper' ? 165 : 195, now);
       osc.frequency.exponentialRampToValueAtTime(34, now + 0.25);
       const og = this.ctx.createGain();
-      og.gain.setValueAtTime(0.75 * atten, now);
+      og.gain.setValueAtTime((weaponId === 'sniper' ? 0.75 : 0.5) * atten, now);
       og.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-      osc.connect(og).connect(this.master);
+      osc.connect(og).connect(outNode);
       osc.start(now);
       osc.stop(now + 0.3);
 
-      // Subtle bolt click if local shooter
-      if (distance === 0) {
+      if (distance === 0 && weaponId === 'sniper') {
         this.playClick(now + 0.36, 980, 0.14);
         this.playClick(now + 0.56, 720, 0.12);
       }
+    } else if (weaponId === 'shotgun') {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(airCutoff, 1600), now);
+      filter.frequency.exponentialRampToValueAtTime(240, now + 0.28);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.75 * atten, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      noise.connect(filter).connect(gain).connect(outNode);
+      noise.start(now);
+      noise.stop(now + 0.32);
+
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.2);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.7 * atten, now);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(og).connect(outNode);
+      osc.start(now);
+      osc.stop(now + 0.24);
     } else {
-      // Punchy rifle crack
+      // SMG (crisp tight bark) vs Assault Rifle (punchy crack)
+      const isSmg = weaponId === 'smg';
       const noise = this.ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1750 + Math.random() * 250, now);
-      filter.frequency.exponentialRampToValueAtTime(460, now + 0.11);
+      filter.frequency.setValueAtTime(Math.min(airCutoff, isSmg ? 2100 : 1750) + Math.random() * 200, now);
+      filter.frequency.exponentialRampToValueAtTime(460, now + (isSmg ? 0.08 : 0.11));
       filter.Q.value = 0.85;
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.42 * atten, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      noise.connect(filter).connect(gain).connect(this.master);
+      gain.gain.setValueAtTime((isSmg ? 0.34 : 0.42) * atten, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (isSmg ? 0.09 : 0.12));
+      noise.connect(filter).connect(gain).connect(outNode);
       noise.start(now);
       noise.stop(now + 0.14);
 
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(210, now);
-      osc.frequency.exponentialRampToValueAtTime(52, now + 0.08);
+      osc.frequency.setValueAtTime(isSmg ? 260 : 210, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.075);
       const og = this.ctx.createGain();
-      og.gain.setValueAtTime(0.26 * atten, now);
+      og.gain.setValueAtTime((isSmg ? 0.2 : 0.26) * atten, now);
       og.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(og).connect(this.master);
+      osc.connect(og).connect(outNode);
       osc.start(now);
       osc.stop(now + 0.1);
+    }
+
+    // Subtle brass casing clink on local rifle/SMG/sniper shots
+    if (distance === 0) {
+      this.playClick(now + 0.34 + Math.random() * 0.1, 3200 + Math.random() * 600, 0.045);
     }
   }
 
