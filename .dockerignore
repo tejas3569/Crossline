@@ -1,0 +1,9 @@
+node_modules
+dist
+public
+src
+tests
+.git
+.env
+.env.*
+*.md

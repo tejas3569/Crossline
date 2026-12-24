@@ -1,0 +1,196 @@
+import * as THREE from 'three';
+
+/**
+ * Scales box UVs in world units so tiling textures keep consistent texel density
+ * while allowing all boxes of a given material to share one MeshStandardMaterial.
+ */
+function scaleBoxUVs(geo, w, h, d, tileSize = 4) {
+  const uv = geo.attributes.uv;
+  // BoxGeometry face order: +X, -X, +Y, -Y, +Z, -Z (4 verts per face)
+  const dims = [
+    [d, h], // +X
+    [d, h], // -X
+    [w, d], // +Y
+    [w, d], // -Y
+    [w, h], // +Z
+    [w, h], // -Z
+  ];
+  for (let f = 0; f < 6; f++) {
+    const su = dims[f][0] / tileSize;
+    const sv = dims[f][1] / tileSize;
+    const base = f * 4;
+    for (let i = 0; i < 4; i++) {
+      uv.setXY(base + i, uv.getX(base + i) * su, uv.getY(base + i) * sv);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
+function createRampMesh(r, material) {
+  const hw = r.w * 0.5;
+  const hd = r.d * 0.5;
+  const y0 = r.yLow;
+  const y1 = r.yHigh;
+
+  // Height of each corner in local coords
+  let hNW = y0, hNE = y0, hSW = y0, hSE = y0;
+  if (r.dir === '+x') { hNE = y1; hSE = y1; }
+  else if (r.dir === '-x') { hNW = y1; hSW = y1; }
+  else if (r.dir === '+z') { hSW = y1; hSE = y1; }
+  else if (r.dir === '-z') { hNW = y1; hNE = y1; }
+
+  // 8 vertices (bottom 4 at y=0, top 4 at corner heights)
+  const positions = new Float32Array([
+    // Top sloped face
+    -hw, hNW, -hd,  -hw, hSW, hd,   hw, hSE, hd,
+    -hw, hNW, -hd,   hw, hSE, hd,   hw, hNE, -hd,
+    // North face (-z)
+    -hw, 0, -hd,    -hw, hNW, -hd,  hw, hNE, -hd,
+    -hw, 0, -hd,     hw, hNE, -hd,  hw, 0, -hd,
+    // South face (+z)
+     hw, 0, hd,      hw, hSE, hd,  -hw, hSW, hd,
+     hw, 0, hd,     -hw, hSW, hd,  -hw, 0, hd,
+    // West face (-x)
+    -hw, 0, hd,     -hw, hSW, hd,  -hw, hNW, -hd,
+    -hw, 0, hd,     -hw, hNW, -hd, -hw, 0, -hd,
+    // East face (+x)
+     hw, 0, -hd,     hw, hNE, -hd,  hw, hSE, hd,
+     hw, 0, -hd,     hw, hSE, hd,   hw, 0, hd,
+  ]);
+
+  const uvs = new Float32Array((positions.length / 3) * 2);
+  for (let i = 0; i < positions.length / 3; i++) {
+    const px = positions[i * 3];
+    const py = positions[i * 3 + 1];
+    const pz = positions[i * 3 + 2];
+    uvs[i * 2] = (px + pz) / 3.5;
+    uvs[i * 2 + 1] = (py + pz * 0.5) / 3.5;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.set(r.x, 0, r.z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function buildMapGroup(map, materialLib, lowGraphics = false) {
+  const group = new THREE.Group();
+  const geometries = [];
+
+  // Ground plane
+  const floorGeo = new THREE.PlaneGeometry(map.size + 4, map.size + 4);
+  floorGeo.rotateX(-Math.PI / 2);
+  const uv = floorGeo.attributes.uv;
+  const floorTile = map.size / 6;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * floorTile, uv.getY(i) * floorTile);
+  }
+  const floorMesh = new THREE.Mesh(floorGeo, materialLib.getMaterial(map.floorMat || 'sand'));
+  floorMesh.receiveShadow = true;
+  group.add(floorMesh);
+  geometries.push(floorGeo);
+
+  // Subtle distant surround ground plane so horizon looks grounded
+  const outerGeo = new THREE.PlaneGeometry(360, 360);
+  outerGeo.rotateX(-Math.PI / 2);
+  const outerMat = materialLib.getMaterial(map.floorMat || 'sand');
+  const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+  outerMesh.position.y = -0.06;
+  outerMesh.receiveShadow = false;
+  group.add(outerMesh);
+  geometries.push(outerGeo);
+
+  // Subtle tactical center ring marking
+  const ringGeo = new THREE.RingGeometry(6.8, 7.1, 32);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffb347,
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false,
+  });
+  const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+  ringMesh.position.y = map.id === 'outpost' ? 2.42 : 0.02;
+  group.add(ringMesh);
+  geometries.push(ringGeo);
+
+  // Arena boxes
+  for (const b of map.boxes) {
+    const geo = new THREE.BoxGeometry(b.w, b.h, b.d);
+    const tileSize = b.mat === 'crate' ? Math.max(b.w, b.h, b.d) : 4.0;
+    scaleBoxUVs(geo, b.w, b.h, b.d, tileSize);
+    const mat = materialLib.getMaterial(b.mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(b.x, b.y + b.h * 0.5, b.z);
+    mesh.castShadow = !lowGraphics;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    geometries.push(geo);
+  }
+
+  // Ramps
+  for (const r of map.ramps) {
+    const mesh = createRampMesh(r, materialLib.getMaterial(r.mat || 'metal'));
+    mesh.castShadow = !lowGraphics;
+    group.add(mesh);
+    geometries.push(mesh.geometry);
+  }
+
+  // Subtle architectural trim accents on sniper balconies (visual landmarks, non-colliding)
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xe69a38,
+    roughness: 0.5,
+    metalness: 0.2,
+  });
+  const trimGeo = new THREE.BoxGeometry(14, 0.14, 0.18);
+  const trimPositions = map.id === 'outpost'
+    ? [[0, 3.05, -18.2], [0, 3.05, 18.2]]
+    : [[-19.3, 2.85, 0], [19.3, 2.85, 0]];
+  for (const [tx, ty, tz] of trimPositions) {
+    const trim = new THREE.Mesh(trimGeo, trimMat);
+    trim.position.set(tx, ty, tz);
+    if (map.id === 'foundry') trim.rotation.y = Math.PI / 2;
+    group.add(trim);
+  }
+  geometries.push(trimGeo);
+
+  // Subtle distant silhouette towers outside perimeter for rich horizon depth
+  const towerMat = new THREE.MeshStandardMaterial({
+    color: map.id === 'outpost' ? 0x9b8a76 : 0x5c6873,
+    roughness: 0.95,
+    metalness: 0.05,
+  });
+  const towerSpecs = [
+    [-58, 0, -52, 14, 24, 14],
+    [54, 0, -60, 18, 30, 14],
+    [-64, 0, 48, 16, 18, 16],
+    [62, 0, 56, 14, 26, 12],
+    [0, 0, -72, 26, 16, 12],
+    [0, 0, 74, 22, 14, 12],
+  ];
+  for (const [tx, ty, tz, tw, th, td] of towerSpecs) {
+    const tGeo = new THREE.BoxGeometry(tw, th, td);
+    const tMesh = new THREE.Mesh(tGeo, towerMat);
+    tMesh.position.set(tx, ty + th * 0.5 - 0.5, tz);
+    tMesh.castShadow = false;
+    tMesh.receiveShadow = false;
+    group.add(tMesh);
+    geometries.push(tGeo);
+  }
+
+  return {
+    group,
+    dispose() {
+      for (const g of geometries) g.dispose();
+      ringMat.dispose();
+      trimMat.dispose();
+      towerMat.dispose();
+    },
+  };
+}

@@ -1,0 +1,1088 @@
+import * as THREE from 'three';
+import { MATCH, MSG, PLAYER } from '../../shared/constants.js';
+import { getMap } from '../../shared/mapData.js';
+import { clamp, getEyeHeight, raycastMap, raycastPlayer, stepMovement } from '../../shared/physics.js';
+import { getWeapon, WEAPON_ORDER } from '../../shared/weapons.js';
+import { createBotName, updateBotAI } from '../../shared/botAI.js';
+import { MaterialLibrary } from './materials.js';
+import { buildMapGroup } from './mapBuilder.js';
+import { AssetLoader } from './assetLoader.js';
+import { AudioEngine } from './audio.js';
+import { EffectsManager } from './fx.js';
+import { ViewmodelController } from './viewmodel.js';
+import { PlayerVisual } from './playerModel.js';
+import { InputController } from './input.js';
+import { NetworkClient } from './network.js';
+
+export class GameEngine {
+  constructor(canvas, settings, callbacks = {}) {
+    this.canvas = canvas;
+    this.settings = settings;
+    this.cb = callbacks;
+
+    this.mode = 'menu'; // 'menu' | 'playing' | 'paused'
+    this.online = false;
+    this.mapId = 'outpost';
+    this.map = getMap(this.mapId);
+    this.roomCode = 'PUBLIC';
+    this.scoreLimit = MATCH.SCORE_LIMIT;
+    this.winner = null;
+
+    // Renderer
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: !settings.lowGraphics,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = !settings.lowGraphics;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.updatePixelRatio();
+
+    // Scene & Camera
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(settings.fov || 78, window.innerWidth / window.innerHeight, 0.08, 420);
+    this.scene.add(this.camera);
+
+    // Lighting
+    this.hemiLight = new THREE.HemisphereLight(0x9cc7f0, 0x9c8266, 0.95);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff2dc, 2.6);
+    this.sunLight.castShadow = !settings.lowGraphics;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 160;
+    const sExt = 42;
+    this.sunLight.shadow.camera.left = -sExt;
+    this.sunLight.shadow.camera.right = sExt;
+    this.sunLight.shadow.camera.top = sExt;
+    this.sunLight.shadow.camera.bottom = -sExt;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.scene.add(this.sunLight);
+
+    // Core subsystems
+    this.materials = new MaterialLibrary();
+    this.assetLoader = new AssetLoader();
+    this.audio = new AudioEngine();
+    this.audio.setVolume(settings.volume);
+    this.fx = new EffectsManager(this.scene);
+    this.fx.setLowGraphics(settings.lowGraphics);
+    this.viewmodel = new ViewmodelController(this.camera);
+    this.viewmodel.setVisible(false);
+
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = null;
+    this.skyHDRI = null;
+    this.soldierTemplate = null;
+    this.mapGroup = null;
+
+    // Local player state
+    this.local = {
+      id: 'local',
+      name: settings.playerName || 'SOLDIER',
+      x: 0, y: 0, z: 26,
+      vx: 0, vy: 0, vz: 0,
+      yaw: 0, pitch: 0,
+      onGround: true,
+      crouching: false,
+      crouchAmount: 0,
+      sprinting: false,
+      hp: PLAYER.MAX_HP,
+      alive: true,
+      respawnTimer: 0,
+      weapon: 'rifle',
+      weapons: {
+        rifle: { ammo: getWeapon('rifle').magSize, reserve: getWeapon('rifle').reserveAmmo },
+        sniper: { ammo: getWeapon('sniper').magSize, reserve: getWeapon('sniper').reserveAmmo },
+      },
+      reloading: false,
+      reloadTimer: 0,
+      fireCooldown: 0,
+      kills: 0,
+      deaths: 0,
+      score: 0,
+      streak: 0,
+    };
+
+    // Recoil & weapon feel
+    this.recoilPitchOffset = 0;
+    this.recoilYawOffset = 0;
+    this.weaponSpread = 0;
+    this.adsHeld = false;
+    this.currentFov = settings.fov || 78;
+    this.damageFlash = 0;
+    this.footstepTimer = 0;
+    this.wasOnGround = true;
+    this.menuOrbitAngle = 0.5;
+    this.netSendAccum = 0;
+    this.inputSeq = 0;
+
+    // Entities (remote players & bots)
+    this.visuals = new Map(); // id -> PlayerVisual
+    this.offlineBots = [];
+    this.scoreboardData = [];
+
+    // Input
+    this.input = new InputController(this.canvas, {
+      onLook: (dyaw, dpitch) => this.handleLook(dyaw, dpitch),
+      onShootPress: () => this.tryShoot(),
+      onReload: () => this.tryReload(),
+      onSwitchWeapon: (w) => this.switchWeapon(w),
+      onToggleWeapon: () => {
+        const next = this.local.weapon === 'rifle' ? 'sniper' : 'rifle';
+        this.switchWeapon(next);
+      },
+      onAdsChange: (ads) => {
+        this.adsHeld = ads;
+      },
+      onScoreboard: (show) => this.cb.onScoreboard?.(show),
+      onLockChange: (locked) => {
+        if (!locked && this.mode === 'playing') {
+          this.mode = 'paused';
+          this.input.setEnabled(false);
+          this.cb.onPauseChange?.(true);
+        } else if (locked && this.mode !== 'playing') {
+          this.mode = 'playing';
+          this.input.setEnabled(true);
+          this.cb.onPauseChange?.(false);
+        }
+      },
+    });
+    this.input.sensitivity = settings.sensitivity;
+    this.input.invertY = settings.invertY;
+
+    // Network
+    this.net = new NetworkClient({
+      onWelcome: (msg) => this.onWelcome(msg),
+      onSnapshot: (snap) => this.onSnapshot(snap),
+      onHitConfirm: (msg) => this.onHitConfirm(msg),
+      onShotFx: (msg) => this.onShotFx(msg),
+      onKillEvent: (msg) => this.onKillEvent(msg),
+      onRoomInfo: (msg) => {
+        this.roomCode = msg.roomCode;
+        this.scoreLimit = msg.scoreLimit || MATCH.SCORE_LIMIT;
+        if (msg.mapId && msg.mapId !== this.mapId) {
+          this.loadMap(msg.mapId);
+        }
+        this.cb.onRoomInfo?.(msg);
+      },
+      onPing: (ms) => this.cb.onPing?.(ms),
+      onWakingUp: (info) => {
+        const text = `${info.message} (${info.elapsedSec}s / ${info.maxSec}s)`;
+        this.cb.onStatus?.(text);
+        this.cb.onWakingUp?.(info);
+      },
+      onReconnectFailed: () => {
+        this.online = false;
+        this.cb.onWakingUp?.(null);
+        this.cb.onStatus?.('Server did not wake up in time — playing vs offline bots');
+        this.setupOfflineBots(this.settings.botCount);
+      },
+      onDisconnect: () => {
+        if (this.online && this.mode !== 'menu') {
+          this.online = false;
+          this.cb.onWakingUp?.(null);
+          this.cb.onStatus?.('Disconnected from server — switched to offline bots');
+          this.setupOfflineBots(this.settings.botCount);
+        }
+      },
+    });
+
+    // Build initial map immediately so canvas is never black
+    this.loadMap('outpost');
+    this.setupOfflineBots(4);
+
+    // FPS tracking
+    this.frameCount = 0;
+    this.fpsAccum = 0;
+    this.fps = 60;
+    this.lastFrameTime = performance.now();
+    this.rafId = null;
+    this.running = true;
+
+    this.onResize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h, false);
+    };
+    window.addEventListener('resize', this.onResize);
+    this.onResize();
+
+    this.loop();
+  }
+
+  async loadAssets(onProgress) {
+    const assets = await this.assetLoader.loadAll(onProgress);
+    if (assets.textures && Object.keys(assets.textures).length > 0) {
+      this.materials.registerLoadedTextures(assets.textures);
+    }
+    if (assets.skyHDRI) {
+      this.skyHDRI = assets.skyHDRI;
+      this.envRT = this.pmrem.fromEquirectangular(assets.skyHDRI);
+      this.applyEnvironment();
+    }
+    if (assets.soldierTemplate) {
+      this.soldierTemplate = assets.soldierTemplate;
+      // Refresh existing visuals to use rigged GLB
+      const ids = [...this.visuals.keys()];
+      for (const id of ids) {
+        const old = this.visuals.get(id);
+        this.scene.remove(old.root);
+        old.dispose();
+        this.visuals.delete(id);
+      }
+      if (!this.online) {
+        for (const bot of this.offlineBots) {
+          this.ensureVisual(bot);
+        }
+      }
+    }
+    this.cb.onAssetsReady?.({
+      hasHDRI: Boolean(this.skyHDRI),
+      hasSoldierGLB: Boolean(this.soldierTemplate),
+      animations: this.soldierTemplate?.animations?.map((a) => a.name) || [],
+      textureCount: Object.keys(assets.textures || {}).length,
+    });
+  }
+
+  applyEnvironment() {
+    if (this.settings.lowGraphics || !this.skyHDRI) {
+      this.scene.background = new THREE.Color(this.map.ambientFogColor);
+      this.scene.environment = null;
+    } else {
+      this.scene.background = this.skyHDRI;
+      this.scene.environment = this.envRT ? this.envRT.texture : null;
+      this.scene.environmentIntensity = 0.52;
+    }
+  }
+
+  updatePixelRatio() {
+    const pr = this.settings.lowGraphics ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(pr);
+  }
+
+  applySettings(next) {
+    this.settings = { ...this.settings, ...next };
+    this.input.sensitivity = this.settings.sensitivity;
+    this.input.invertY = this.settings.invertY;
+    this.audio.setVolume(this.settings.volume);
+
+    const low = Boolean(this.settings.lowGraphics);
+    this.updatePixelRatio();
+    this.renderer.shadowMap.enabled = !low;
+    this.sunLight.castShadow = !low;
+    this.fx.setLowGraphics(low);
+    this.materials.setAnisotropy(low ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy()));
+    this.applyEnvironment();
+    // Rebuild map shadow flags cleanly
+    this.loadMap(this.mapId);
+    if (!this.online) {
+      this.setOfflineBotCount(this.settings.botCount);
+    } else {
+      this.net.send({ type: MSG.SET_BOT_COUNT, count: this.settings.botCount });
+    }
+  }
+
+  loadMap(mapId) {
+    this.mapId = getMap(mapId).id;
+    this.map = getMap(this.mapId);
+
+    if (this.mapGroup) {
+      this.scene.remove(this.mapGroup.group);
+      this.mapGroup.dispose();
+    }
+    this.fx.clearDecals();
+
+    this.mapGroup = buildMapGroup(this.map, this.materials, this.settings.lowGraphics);
+    this.scene.add(this.mapGroup.group);
+
+    this.scene.fog = new THREE.Fog(this.map.ambientFogColor, this.map.fogNear, this.map.fogFar);
+    this.sunLight.position.set(this.map.sunDirection.x, this.map.sunDirection.y, this.map.sunDirection.z);
+    this.sunLight.color.setHex(this.map.sunColor);
+    this.sunLight.intensity = this.map.sunIntensity;
+    this.hemiLight.color.setHex(this.map.hemiSky);
+    this.hemiLight.groundColor.setHex(this.map.hemiGround);
+    this.hemiLight.intensity = this.map.hemiIntensity;
+    this.applyEnvironment();
+
+    if (!this.online) {
+      this.respawnLocal();
+    }
+    this.cb.onMapChange?.(this.mapId);
+  }
+
+  cancelConnect() {
+    this.net.disconnect();
+    this.cb.onWakingUp?.(null);
+    this.cb.onStatus?.('Connection cancelled');
+  }
+
+  async joinMatch({ roomCode, name, mapId, botCount, offline = false }) {
+    this.audio.unlock();
+    this.local.name = name || this.local.name || 'SOLDIER';
+    this.roomCode = (roomCode || 'PUBLIC').toUpperCase();
+    this.settings.botCount = botCount ?? this.settings.botCount;
+    this.winner = null;
+
+    if (offline) {
+      this.net.disconnect();
+      this.cb.onWakingUp?.(null);
+      this.online = false;
+      this.loadMap(mapId || this.mapId);
+      this.clearVisuals();
+      this.setupOfflineBots(this.settings.botCount);
+      this.respawnLocal(true);
+      this.cb.onStatus?.('Offline Bots');
+      this.cb.onRoomInfo?.({
+        roomCode: 'LOCAL',
+        mapId: this.mapId,
+        botCount: this.settings.botCount,
+        humanCount: 1,
+        scoreLimit: this.scoreLimit,
+      });
+    } else {
+      this.cb.onStatus?.('Connecting...');
+      this.cb.onWakingUp?.({
+        message: 'Waking up server, please wait about a minute',
+        elapsedSec: 0,
+        maxSec: Math.ceil(this.net.wakeTimeoutMs / 1000),
+        attempt: 0,
+      });
+      const ok = await this.net.connect({
+        roomCode: this.roomCode,
+        name: this.local.name,
+        mapId: mapId || this.mapId,
+        botCount: this.settings.botCount,
+      });
+      this.cb.onWakingUp?.(null);
+      // If user clicked Cancel / Solo Bots while waking up, abort joining
+      if (this.net.intentionalClose && !ok) {
+        return;
+      }
+      if (ok) {
+        this.online = true;
+        this.cb.onStatus?.('Online');
+      } else {
+        this.online = false;
+        this.loadMap(mapId || this.mapId);
+        this.clearVisuals();
+        this.setupOfflineBots(this.settings.botCount);
+        this.respawnLocal(true);
+        this.cb.onStatus?.('Server did not wake up — playing vs local bots');
+      }
+    }
+
+    this.mode = 'playing';
+    this.viewmodel.setVisible(true);
+    this.input.setEnabled(true);
+    this.input.requestLock();
+    this.cb.onModeChange?.('playing');
+  }
+
+  resumeMatch() {
+    this.audio.unlock();
+    this.mode = 'playing';
+    this.input.setEnabled(true);
+    this.input.requestLock();
+    this.cb.onPauseChange?.(false);
+  }
+
+  returnToMenu() {
+    this.input.exitLock();
+    this.input.setEnabled(false);
+    this.net.disconnect();
+    this.online = false;
+    this.mode = 'menu';
+    this.adsHeld = false;
+    this.viewmodel.setVisible(false);
+    this.clearVisuals();
+    this.setupOfflineBots(4);
+    this.cb.onModeChange?.('menu');
+    this.cb.onPauseChange?.(false);
+  }
+
+  changeMap(mapId) {
+    if (this.online) {
+      this.net.send({ type: MSG.CHANGE_MAP, mapId });
+    } else {
+      this.loadMap(mapId);
+      this.clearVisuals();
+      this.setupOfflineBots(this.settings.botCount);
+      this.respawnLocal(true);
+    }
+  }
+
+  restartMatch() {
+    this.winner = null;
+    if (this.online) {
+      this.net.send({ type: MSG.RESTART_MATCH });
+    } else {
+      this.respawnLocal(true);
+      this.clearVisuals();
+      this.setupOfflineBots(this.settings.botCount);
+    }
+  }
+
+  // ---- Network handlers ----
+  onWelcome(msg, meta = {}) {
+    this.online = true;
+    this.local.id = msg.playerId;
+    this.roomCode = msg.roomCode;
+    this.scoreLimit = msg.scoreLimit || MATCH.SCORE_LIMIT;
+    if (msg.mapId !== this.mapId) this.loadMap(msg.mapId);
+    this.clearVisuals();
+    this.syncLocalFromServer(msg.entity, true);
+    this.cb.onWakingUp?.(null);
+    this.cb.onStatus?.(meta.isReconnect ? 'Reconnected' : 'Online');
+    this.cb.onRoomInfo?.({
+      roomCode: msg.roomCode,
+      mapId: msg.mapId,
+      botCount: msg.botCount,
+      humanCount: 1,
+      scoreLimit: this.scoreLimit,
+    });
+  }
+
+  syncLocalFromServer(s, snapPos = false) {
+    const prevHp = this.local.hp;
+    const wasAlive = this.local.alive;
+    this.local.hp = s.hp;
+    this.local.alive = s.alive;
+    this.local.respawnTimer = s.respawnTimer || 0;
+    this.local.kills = s.kills;
+    this.local.deaths = s.deaths;
+    this.local.score = s.score;
+    this.local.streak = s.streak;
+    this.local.reloading = s.reloading;
+    this.local.weapons = s.weapons;
+    if (s.weapon && s.weapon !== this.local.weapon) {
+      this.local.weapon = s.weapon;
+      this.viewmodel.setWeapon(s.weapon);
+    }
+
+    if (s.hp < prevHp && s.alive) {
+      this.damageFlash = 0.65;
+      this.audio.playDamage();
+    }
+
+    if (snapPos || (!wasAlive && s.alive)) {
+      this.local.x = s.x;
+      this.local.y = s.y;
+      this.local.z = s.z;
+      this.local.vx = 0;
+      this.local.vy = 0;
+      this.local.vz = 0;
+      this.local.yaw = s.yaw;
+      this.local.pitch = 0;
+    }
+  }
+
+  onSnapshot(snap) {
+    this.winner = snap.winner || null;
+    if (snap.self) this.syncLocalFromServer(snap.self, false);
+
+    const activeIds = new Set();
+    const board = [];
+    for (const e of snap.entities) {
+      board.push({
+        id: e.id,
+        name: e.name,
+        isBot: e.isBot,
+        isSelf: e.id === this.local.id,
+        kills: e.kills,
+        deaths: e.deaths,
+        headshots: e.headshots || 0,
+        score: e.score,
+      });
+      if (e.id === this.local.id) continue;
+      activeIds.add(e.id);
+      const vis = this.ensureVisual(e);
+      vis.setState(e);
+    }
+
+    // Remove departed players/bots
+    for (const [id, vis] of this.visuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(vis.root);
+        vis.dispose();
+        this.visuals.delete(id);
+      }
+    }
+
+    board.sort((a, b) => b.score - a.score || b.kills - a.kills);
+    this.scoreboardData = board;
+  }
+
+  onHitConfirm(msg) {
+    this.audio.playHit(msg.headshot, msg.killed);
+    this.cb.onHitMarker?.({ headshot: msg.headshot, killed: msg.killed });
+    const vis = this.visuals.get(msg.targetId);
+    if (vis) vis.triggerHitFlash();
+  }
+
+  onShotFx(msg) {
+    const isSelf = msg.shooterId === this.local.id;
+    const w = getWeapon(msg.weapon);
+
+    if (!isSelf) {
+      const vis = this.visuals.get(msg.shooterId);
+      const start = vis ? vis.getMuzzleWorldPos() : new THREE.Vector3(msg.ox, msg.oy, msg.oz);
+      if (vis) vis.triggerShoot();
+      this.fx.spawnMuzzleFlash(start, false);
+      this.fx.spawnTracer(start, { x: msg.ex, y: msg.ey, z: msg.ez }, w.tracerColor);
+      const dist = Math.hypot(msg.ox - this.local.x, msg.oz - this.local.z);
+      this.audio.playShot(msg.weapon, dist);
+    }
+
+    if (msg.hitType === 'surface' || msg.hitType === 'flesh') {
+      this.fx.spawnImpact(
+        { x: msg.ex, y: msg.ey, z: msg.ez },
+        { x: msg.nx, y: msg.ny, z: msg.nz },
+        msg.hitType
+      );
+    }
+  }
+
+  onKillEvent(msg) {
+    this.cb.onKillFeed?.({
+      ...msg,
+      isSelfKiller: msg.killerId === this.local.id,
+      isSelfVictim: msg.victimId === this.local.id,
+    });
+  }
+
+  // ---- Offline bots & local sim ----
+  clearVisuals() {
+    for (const vis of this.visuals.values()) {
+      this.scene.remove(vis.root);
+      vis.dispose();
+    }
+    this.visuals.clear();
+  }
+
+  setupOfflineBots(count) {
+    this.offlineBots = [];
+    this.setOfflineBotCount(count);
+  }
+
+  setOfflineBotCount(count) {
+    count = clamp(Math.floor(count || 0), 0, 10);
+    while (this.offlineBots.length < count) {
+      const idx = this.offlineBots.length;
+      const sp = this.map.spawns[idx % this.map.spawns.length];
+      const weapon = idx % 4 === 3 ? 'sniper' : 'rifle';
+      const bot = {
+        id: `bot_${idx + 1}`,
+        name: createBotName(idx),
+        isBot: true,
+        x: sp.x, y: sp.y, z: sp.z,
+        vx: 0, vy: 0, vz: 0,
+        yaw: sp.yaw, pitch: 0,
+        onGround: true, crouching: false, crouchAmount: 0, sprinting: false,
+        hp: PLAYER.MAX_HP, alive: true, respawnTimer: 0,
+        weapon, ammo: getWeapon(weapon).magSize,
+        reloading: false, reloadTimer: 0, fireCooldown: 0.5,
+        kills: 0, deaths: 0, headshots: 0, score: 0, streak: 0,
+      };
+      this.offlineBots.push(bot);
+      this.ensureVisual(bot);
+    }
+    while (this.offlineBots.length > count) {
+      const removed = this.offlineBots.pop();
+      const vis = this.visuals.get(removed.id);
+      if (vis) {
+        this.scene.remove(vis.root);
+        vis.dispose();
+        this.visuals.delete(removed.id);
+      }
+    }
+  }
+
+  ensureVisual(entity) {
+    let vis = this.visuals.get(entity.id);
+    if (!vis) {
+      vis = new PlayerVisual(entity, this.soldierTemplate);
+      this.visuals.set(entity.id, vis);
+      this.scene.add(vis.root);
+    }
+    return vis;
+  }
+
+  pickSafeSpawn() {
+    const spawns = this.map.spawns;
+    let best = spawns[0];
+    let bestMinDist = -1;
+    for (const sp of spawns) {
+      let minDist = Infinity;
+      for (const b of this.offlineBots) {
+        if (!b.alive) continue;
+        const d = Math.hypot(b.x - sp.x, b.z - sp.z);
+        if (d < minDist) minDist = d;
+      }
+      if (minDist > bestMinDist) {
+        bestMinDist = minDist;
+        best = sp;
+      }
+    }
+    return best;
+  }
+
+  respawnLocal(resetStats = false) {
+    const sp = this.pickSafeSpawn();
+    this.local.x = sp.x; this.local.y = sp.y; this.local.z = sp.z;
+    this.local.vx = 0; this.local.vy = 0; this.local.vz = 0;
+    this.local.yaw = sp.yaw; this.local.pitch = 0;
+    this.local.hp = PLAYER.MAX_HP;
+    this.local.alive = true;
+    this.local.respawnTimer = 0;
+    this.local.crouching = false;
+    this.local.crouchAmount = 0;
+    this.local.reloading = false;
+    this.local.reloadTimer = 0;
+    this.local.fireCooldown = 0;
+    this.local.weapons = {
+      rifle: { ammo: getWeapon('rifle').magSize, reserve: getWeapon('rifle').reserveAmmo },
+      sniper: { ammo: getWeapon('sniper').magSize, reserve: getWeapon('sniper').reserveAmmo },
+    };
+    if (resetStats) {
+      this.local.kills = 0;
+      this.local.deaths = 0;
+      this.local.score = 0;
+      this.local.streak = 0;
+    }
+  }
+
+  // ---- Input & combat actions ----
+  handleLook(dyaw, dpitch) {
+    if (this.mode !== 'playing' || !this.local.alive) return;
+    const fovScale = this.currentFov / (this.settings.fov || 78);
+    const scaledYaw = dyaw * fovScale;
+    const scaledPitch = dpitch * fovScale;
+    this.local.yaw -= scaledYaw;
+    this.local.pitch = clamp(this.local.pitch - scaledPitch, -1.48, 1.48);
+    this.viewmodel.addMouseSway(scaledYaw, scaledPitch);
+  }
+
+  switchWeapon(weaponId) {
+    if (!WEAPON_ORDER.includes(weaponId) || weaponId === this.local.weapon || !this.local.alive) return;
+    this.local.weapon = weaponId;
+    this.local.reloading = false;
+    this.local.reloadTimer = 0;
+    this.local.fireCooldown = Math.max(this.local.fireCooldown, 0.2);
+    this.viewmodel.setWeapon(weaponId);
+    this.audio.playSwitch();
+    if (this.online) {
+      this.net.send({ type: MSG.SWITCH_WEAPON, weapon: weaponId });
+    }
+  }
+
+  tryReload() {
+    if (!this.local.alive || this.local.reloading) return;
+    const w = getWeapon(this.local.weapon);
+    const ws = this.local.weapons[this.local.weapon];
+    if (ws.ammo >= w.magSize || ws.reserve <= 0) return;
+
+    this.local.reloading = true;
+    this.local.reloadTimer = w.reloadTime;
+    this.audio.playReload();
+    if (this.online) {
+      this.net.send({ type: MSG.RELOAD });
+    }
+  }
+
+  tryShoot() {
+    if (this.mode !== 'playing' || !this.local.alive || this.winner) return;
+    if (this.local.reloading || this.local.fireCooldown > 0) return;
+
+    const w = getWeapon(this.local.weapon);
+    const ws = this.local.weapons[this.local.weapon];
+    if (ws.ammo <= 0) {
+      this.audio.playEmpty();
+      this.tryReload();
+      return;
+    }
+
+    // Client-side immediate feedback
+    ws.ammo -= 1;
+    this.local.fireCooldown = w.fireInterval;
+    this.audio.playShot(w.id, 0);
+    this.viewmodel.triggerRecoil(w.id);
+
+    const speed = Math.hypot(this.local.vx, this.local.vz);
+    const isAds = this.adsHeld && !this.local.sprinting && !this.local.reloading;
+    const spread = (isAds ? w.adsSpread : w.hipSpread) +
+      (speed > 1 ? w.moveSpreadBonus * (speed / 10) : 0) +
+      this.weaponSpread * 0.4;
+
+    const pitch = this.local.pitch + this.recoilPitchOffset + (Math.random() - 0.5) * spread;
+    const yaw = this.local.yaw + this.recoilYawOffset + (Math.random() - 0.5) * spread;
+    const dx = -Math.sin(yaw) * Math.cos(pitch);
+    const dy = Math.sin(pitch);
+    const dz = -Math.cos(yaw) * Math.cos(pitch);
+
+    const ox = this.local.x;
+    const oy = this.local.y + getEyeHeight(this.local.crouchAmount);
+    const oz = this.local.z;
+
+    // Apply snappy recoil kick
+    this.recoilPitchOffset = clamp(this.recoilPitchOffset + w.recoilPitch, 0, 0.22);
+    this.recoilYawOffset = clamp(this.recoilYawOffset + (Math.random() - 0.5) * w.recoilYaw * 2, -0.08, 0.08);
+    this.weaponSpread = Math.min(0.05, this.weaponSpread + 0.012);
+
+    const muzzlePos = this.viewmodel.getMuzzleWorldPos();
+
+    if (this.online) {
+      // Visual tracer immediately; server decides authoritative hit/damage/score
+      const mapHit = raycastMap(ox, oy, oz, dx, dy, dz, this.map, w.range);
+      const tEnd = mapHit ? mapHit.t : w.range;
+      this.fx.spawnTracer(
+        muzzlePos,
+        { x: ox + dx * tEnd, y: oy + dy * tEnd, z: oz + dz * tEnd },
+        w.tracerColor
+      );
+      this.net.send({ type: MSG.SHOOT, dx, dy, dz });
+    } else {
+      // Local authoritative hit resolution against offline bots
+      this.resolveOfflineShot(this.local, ox, oy, oz, dx, dy, dz, w, muzzlePos);
+      if (ws.ammo === 0 && ws.reserve > 0) this.tryReload();
+    }
+  }
+
+  resolveOfflineShot(shooter, ox, oy, oz, dx, dy, dz, wDef, muzzleOverride = null) {
+    const mapHit = raycastMap(ox, oy, oz, dx, dy, dz, this.map, wDef.range);
+    const maxDist = mapHit ? mapHit.t : wDef.range;
+
+    const candidates = [this.local, ...this.offlineBots];
+    let hitEntity = null;
+    let hitInfo = null;
+    for (const target of candidates) {
+      if (target.id === shooter.id || !target.alive) continue;
+      const h = raycastPlayer(ox, oy, oz, dx, dy, dz, target, hitInfo ? hitInfo.t : maxDist);
+      if (h && (!hitInfo || h.t < hitInfo.t)) {
+        hitEntity = target;
+        hitInfo = h;
+      }
+    }
+
+    const endDist = hitInfo ? hitInfo.t : maxDist;
+    const endPos = { x: ox + dx * endDist, y: oy + dy * endDist, z: oz + dz * endDist };
+    const startPos = muzzleOverride || { x: ox, y: oy - 0.12, z: oz };
+    this.fx.spawnTracer(startPos, endPos, wDef.tracerColor);
+
+    if (hitInfo) {
+      this.fx.spawnImpact(endPos, { x: hitInfo.nx, y: hitInfo.ny, z: hitInfo.nz }, 'flesh');
+      const dmg = Math.round(wDef.damage * (hitInfo.headshot ? wDef.headshotMult : 1));
+      hitEntity.hp = Math.max(0, hitEntity.hp - dmg);
+      const killed = hitEntity.hp <= 0;
+
+      if (shooter.id === this.local.id) {
+        this.audio.playHit(hitInfo.headshot, killed);
+        this.cb.onHitMarker?.({ headshot: hitInfo.headshot, killed });
+        this.visuals.get(hitEntity.id)?.triggerHitFlash();
+      } else if (hitEntity.id === this.local.id && !killed) {
+        this.damageFlash = 0.65;
+        this.audio.playDamage();
+      }
+
+      if (killed) {
+        hitEntity.alive = false;
+        hitEntity.respawnTimer = PLAYER.RESPAWN_TIME;
+        hitEntity.deaths += 1;
+        hitEntity.streak = 0;
+
+        shooter.kills += 1;
+        shooter.streak += 1;
+        shooter.headshots = (shooter.headshots || 0) + (hitInfo.headshot ? 1 : 0);
+        shooter.score += hitInfo.headshot ? 125 : 100;
+
+        this.cb.onKillFeed?.({
+          killerName: shooter.name,
+          victimName: hitEntity.name,
+          weapon: wDef.id,
+          headshot: hitInfo.headshot,
+          isSelfKiller: shooter.id === this.local.id,
+          isSelfVictim: hitEntity.id === this.local.id,
+        });
+
+        if (shooter.kills >= this.scoreLimit && !this.winner) {
+          this.winner = { id: shooter.id, name: shooter.name, kills: shooter.kills, score: shooter.score };
+        }
+      }
+    } else if (mapHit) {
+      this.fx.spawnImpact(endPos, { x: mapHit.nx, y: mapHit.ny, z: mapHit.nz }, 'surface');
+    }
+  }
+
+  // ---- Main update loop ----
+  updateOfflineSim(dt) {
+    const all = [this.local, ...this.offlineBots];
+    const allowCombat = this.mode === 'playing' && !this.winner;
+
+    for (const bot of this.offlineBots) {
+      if (!bot.alive) {
+        bot.respawnTimer -= dt;
+        if (bot.respawnTimer <= 0) {
+          const sp = this.map.spawns[Math.floor(Math.random() * this.map.spawns.length)];
+          bot.x = sp.x; bot.y = sp.y; bot.z = sp.z;
+          bot.vx = 0; bot.vy = 0; bot.vz = 0;
+          bot.hp = PLAYER.MAX_HP;
+          bot.alive = true;
+          bot.ammo = getWeapon(bot.weapon).magSize;
+        }
+      } else {
+        const targets = this.mode === 'menu' ? this.offlineBots : all;
+        const fire = updateBotAI(bot, targets, this.map, dt);
+        if (fire && allowCombat) {
+          const vis = this.visuals.get(bot.id);
+          const mPos = vis ? vis.getMuzzleWorldPos() : null;
+          if (vis) vis.triggerShoot();
+          if (mPos) this.fx.spawnMuzzleFlash(mPos, false);
+          const dist = Math.hypot(bot.x - this.local.x, bot.z - this.local.z);
+          this.audio.playShot(fire.weapon, dist);
+          this.resolveOfflineShot(bot, fire.ox, fire.oy, fire.oz, fire.dx, fire.dy, fire.dz, getWeapon(fire.weapon), mPos);
+        }
+      }
+      const vis = this.ensureVisual(bot);
+      vis.setState(bot);
+    }
+
+    // Update scoreboard data offline
+    const board = [
+      {
+        id: this.local.id,
+        name: this.local.name,
+        isBot: false,
+        isSelf: true,
+        kills: this.local.kills,
+        deaths: this.local.deaths,
+        headshots: this.local.headshots || 0,
+        score: this.local.score,
+      },
+      ...this.offlineBots.map((b) => ({
+        id: b.id,
+        name: b.name,
+        isBot: true,
+        isSelf: false,
+        kills: b.kills,
+        deaths: b.deaths,
+        headshots: b.headshots || 0,
+        score: b.score,
+      })),
+    ];
+    board.sort((a, b) => b.score - a.score || b.kills - a.kills);
+    this.scoreboardData = board;
+  }
+
+  updateLocalPlayer(dt) {
+    const w = getWeapon(this.local.weapon);
+    this.local.fireCooldown = Math.max(0, this.local.fireCooldown - dt);
+
+    if (!this.local.alive) {
+      if (!this.online) {
+        this.local.respawnTimer -= dt;
+        if (this.local.respawnTimer <= 0) this.respawnLocal(false);
+      }
+      return;
+    }
+
+    // Offline reload completion
+    if (!this.online && this.local.reloading) {
+      this.local.reloadTimer -= dt;
+      if (this.local.reloadTimer <= 0) {
+        this.local.reloading = false;
+        const ws = this.local.weapons[this.local.weapon];
+        const needed = w.magSize - ws.ammo;
+        const take = Math.min(needed, ws.reserve);
+        ws.ammo += take;
+        ws.reserve -= take;
+      }
+    }
+
+    const mv = this.input.getMovementInput();
+    const effectiveAds = mv.ads && !this.local.sprinting && !this.local.reloading;
+    stepMovement(this.local, {
+      ...mv,
+      ads: effectiveAds,
+      moveSpeedMult: w.moveSpeedMult,
+    }, dt, this.map);
+
+    // Footsteps & landing audio
+    const horizSpeed = Math.hypot(this.local.vx, this.local.vz);
+    if (!this.wasOnGround && this.local.onGround) {
+      this.audio.playLand();
+    }
+    this.wasOnGround = this.local.onGround;
+
+    if (this.local.onGround && horizSpeed > 1.8) {
+      this.footstepTimer -= dt * (this.local.sprinting ? 1.45 : 1.0);
+      if (this.footstepTimer <= 0) {
+        this.audio.playFootstep(this.local.sprinting);
+        this.footstepTimer = 0.4;
+      }
+    } else {
+      this.footstepTimer = 0.1;
+    }
+
+    // Auto-fire for rifle
+    if (mv.fire && w.type === 'auto' && this.mode === 'playing') {
+      this.tryShoot();
+    }
+
+    // Recoil recovery
+    this.recoilPitchOffset += (0 - this.recoilPitchOffset) * Math.min(1, dt * w.recoilRecover);
+    this.recoilYawOffset += (0 - this.recoilYawOffset) * Math.min(1, dt * w.recoilRecover);
+    this.weaponSpread = Math.max(0, this.weaponSpread - dt * 0.14);
+
+    // Smooth camera FOV for ADS / sprint
+    let targetFov = this.settings.fov || 78;
+    if (effectiveAds) targetFov = w.adsFov;
+    else if (this.local.sprinting) targetFov = Math.min(108, targetFov + 6);
+    this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * w.adsSpeed);
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Sync camera to eye position
+    const eyeY = this.local.y + getEyeHeight(this.local.crouchAmount);
+    this.camera.position.set(this.local.x, eyeY, this.local.z);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.y = this.local.yaw + this.recoilYawOffset;
+    this.camera.rotation.x = clamp(this.local.pitch + this.recoilPitchOffset, -1.5, 1.5);
+    this.camera.rotation.z = 0;
+
+    // Update viewmodel
+    const reloadProgress = this.local.reloading
+      ? clamp(1 - this.local.reloadTimer / w.reloadTime, 0, 1)
+      : 0;
+    const hideForScope = Boolean(w.isScope && this.viewmodel.adsAmount > 0.72);
+    this.viewmodel.update(dt, {
+      speed: horizSpeed,
+      onGround: this.local.onGround,
+      sprinting: this.local.sprinting,
+      ads: effectiveAds,
+      reloading: this.local.reloading,
+      reloadProgress,
+      hideForScope,
+    });
+
+    // Send position snapshot to server at 25 Hz
+    if (this.online) {
+      this.netSendAccum += dt;
+      if (this.netSendAccum >= 0.04) {
+        this.netSendAccum = 0;
+        this.net.send({
+          type: MSG.INPUT,
+          seq: ++this.inputSeq,
+          x: Number(this.local.x.toFixed(3)),
+          y: Number(this.local.y.toFixed(3)),
+          z: Number(this.local.z.toFixed(3)),
+          yaw: Number(this.local.yaw.toFixed(4)),
+          pitch: Number(this.local.pitch.toFixed(4)),
+          crouching: this.local.crouching,
+          sprinting: this.local.sprinting,
+        });
+      }
+    }
+  }
+
+  loop = () => {
+    if (!this.running) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+    this.lastFrameTime = now;
+
+    // FPS counter
+    this.frameCount++;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.4) {
+      this.fps = Math.round(this.frameCount / this.fpsAccum);
+      this.frameCount = 0;
+      this.fpsAccum = 0;
+    }
+
+    if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 1.9);
+
+    if (this.mode === 'menu') {
+      // Live orbiting preview over the textured arena
+      this.menuOrbitAngle += dt * 0.14;
+      const dist = this.map.id === 'foundry' ? 30 : 34;
+      this.camera.fov = 62;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(
+        Math.cos(this.menuOrbitAngle) * dist,
+        14 + Math.sin(this.menuOrbitAngle * 0.7) * 2,
+        Math.sin(this.menuOrbitAngle) * dist
+      );
+      this.camera.lookAt(0, 2.2, 0);
+      this.updateOfflineSim(dt);
+    } else {
+      if (!this.online) this.updateOfflineSim(dt);
+      this.updateLocalPlayer(dt);
+    }
+
+    // Update remote player & bot visuals + VFX
+    for (const vis of this.visuals.values()) {
+      vis.update(dt);
+    }
+    this.fx.update(dt);
+
+    this.renderer.render(this.scene, this.camera);
+
+    // Push HUD state
+    const w = getWeapon(this.local.weapon);
+    const ws = this.local.weapons[this.local.weapon];
+    this.cb.onHudUpdate?.({
+      mode: this.mode,
+      fps: this.fps,
+      hp: this.local.hp,
+      alive: this.local.alive,
+      respawnTimer: this.local.respawnTimer,
+      weaponId: this.local.weapon,
+      weaponName: w.name,
+      ammo: ws?.ammo ?? 0,
+      reserve: ws?.reserve ?? 0,
+      magSize: w.magSize,
+      reloading: this.local.reloading,
+      sprinting: this.local.sprinting,
+      crouching: this.local.crouching,
+      scopeActive: Boolean(w.isScope && this.viewmodel.adsAmount > 0.72),
+      spreadPx: Math.round(6 + (this.weaponSpread * 220) + (Math.hypot(this.local.vx, this.local.vz) * 0.9)),
+      damageFlash: this.damageFlash,
+      kills: this.local.kills,
+      deaths: this.local.deaths,
+      score: this.local.score,
+      streak: this.local.streak,
+      scoreLimit: this.scoreLimit,
+      roomCode: this.roomCode,
+      mapId: this.mapId,
+      online: this.online,
+      pingMs: this.net.pingMs,
+      scoreboard: this.scoreboardData,
+      winner: this.winner,
+    });
+  };
+
+  dispose() {
+    this.running = false;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+    this.input.dispose();
+    this.net.disconnect();
+    this.clearVisuals();
+    this.fx.dispose();
+    this.mapGroup?.dispose();
+    this.materials.dispose();
+    this.envRT?.dispose();
+    this.pmrem.dispose();
+    this.renderer.dispose();
+  }
+}

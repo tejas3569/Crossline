@@ -1,0 +1,45 @@
+# Assets & Licensing (`ASSETS.md`)
+
+All external assets bundled under `public/assets/` are verified on disk and listed below with their exact download source, format, size, and license status.
+
+## 1. Active Downloaded Assets
+
+### Sky HDRI (`public/assets/hdri/`)
+| File | Asset ID / Name | Source | License | Size | Status |
+| --- | --- | --- | --- | --- | --- |
+| `public/assets/hdri/sky_1k.hdr` | `kloofendal_48d_partly_cloudy_puresky` (1K HDR) | [Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) (`https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr`) | **CC0 1.0** | ~1.4 MB | Active (`RGBELoader` + `PMREMGenerator`; disabled in Low Graphics mode) |
+
+### 1K PBR Map Textures (`public/assets/textures/`)
+| Files | Asset ID | Source | License | Total Size | Used For |
+| --- | --- | --- | --- | --- | --- |
+| `concrete_diff_1k.jpg`, `concrete_nor_1k.jpg`, `concrete_rough_1k.jpg` | `concrete_wall_008` (1K JPG) | [Poly Haven](https://polyhaven.com/a/concrete_wall_008) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.46 MB | Arena walls, decks, parapets, jersey barriers |
+| `floor_diff_1k.jpg`, `floor_nor_1k.jpg` | `concrete_floor_worn_001` (1K JPG) | [Poly Haven](https://polyhaven.com/a/concrete_floor_worn_001) (`dl.polyhaven.org`) | **CC0 1.0** | ~230 KB | **Foundry** map floor |
+| `sand_diff_1k.jpg`, `sand_nor_1k.jpg` | `aerial_sand` (1K JPG) | [Poly Haven](https://polyhaven.com/a/aerial_sand) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.16 MB | **Outpost** desert ground |
+| `iron_diff_1k.jpg`, `iron_nor_1k.jpg`, `iron_rough_1k.jpg` | `corrugated_iron` (1K JPG) | [Poly Haven](https://polyhaven.com/a/corrugated_iron) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.93 MB | Shipping containers, ramps, structural metal beams |
+| `wood_diff_1k.jpg`, `wood_nor_1k.jpg` | `wood_planks` (1K JPG) | [Poly Haven](https://polyhaven.com/a/wood_planks) (`dl.polyhaven.org`) | **CC0 1.0** | ~1.26 MB | Tactical cover crates |
+
+### Rigged Character Model (`public/assets/models/`)
+| File | Source | License | Size | Animations Inside GLB | Status |
+| --- | --- | --- | --- | --- | --- |
+| `public/assets/models/soldier.glb` | Three.js official examples repository (`https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Soldier.glb`) | MIT repo (`mrdoob/three.js`; originally sourced from Mixamo example assets) | ~2.1 MB | `Idle`, `Run`, `TPose`, `Walk` | Active for remote players and bots. **Note:** this GLB does **not** include `Shoot` or `Death` animation clips, so shooting recoil kick and death collapse are animated procedurally in `src/game/playerModel.js`, with a tactical weapon mesh attached. |
+
+---
+
+## 2. Failed / Unavailable Direct Downloads (Honest Log)
+
+- **kenney.nl** (`https://kenney.nl/assets/blaster-kit`): Returned **HTTP 403** when fetched via `curl` during build. We did not bypass the block; instead, first-person weapon models and arena cover geometry use procedural Three.js models with real Poly Haven PBR textures.
+- **quaternius.com** (`Toon Shooter Game Kit`, `Ultimate Guns Pack`, `Animated Guns Pack`): Pages responded HTTP 200 and list CC0 1.0 license, **but** downloads are gated behind an interactive itch.io modal / Google Drive folder link rather than a direct `.glb`/`.zip` URL:
+  - Toon Shooter Game Kit: `https://quaternius.com/packs/toonshootergamekit.html`
+  - Ultimate Guns Pack: `https://quaternius.com/packs/ultimategun.html`
+  - Animated Guns Pack: `https://quaternius.com/packs/animatedguns.html`
+  - Because direct unauthenticated download links were unavailable without scraping Google Drive JS, we used `soldier.glb` (verified GLB v2) for rigged characters and clean procedural first-person weapon models for `VEX-47` and `KESTREL-9`. You can drop any Quaternius GLB soldier (with `idle`/`run`/`shoot`/`death` clips) into `public/assets/models/soldier.glb` and the loader will automatically map those clip names.
+
+---
+
+## 3. Procedural In-Code Assets
+
+- **First-person weapons (`VEX-47` rifle & `KESTREL-9` bolt-action sniper):** Multi-part Three.js geometry with sights, scopes, hands/sleeves, idle sway, walk bob, sprint tilt, ADS interpolation, recoil kick, reload tilt, and muzzle flash (`src/game/viewmodel.js`).
+- **Procedural fallback soldier:** Articulated box-rig soldier used automatically if `soldier.glb` fails to load (`src/game/playerModel.js`).
+- **Fallback canvas textures:** Deterministic noise/panel textures shown immediately on boot and upgraded smoothly as soon as Poly Haven 1K maps finish loading (`src/game/materials.js`).
+- **Sound effects:** Synthesized in real time via Web Audio API (`src/game/audio.js`) — rifle crack, sniper boom + bolt click, reload clicks, footsteps, landing thud, hit marker ticks, headshot ping, kill chime, damage thump, and empty-mag click. No external audio files required.
+- **Combat VFX:** Pooled additive tracers, muzzle flash light/mesh, spark/dust/blood particles, and capped ring-buffer bullet decals (`src/game/fx.js`).
