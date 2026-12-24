@@ -543,6 +543,7 @@ html, body {
 .hp-bar { margin-top: 4px; height: 9px; background: rgba(255, 255, 255, 0.25); border-radius: 2px; overflow: hidden; }
 .hp-fill { height: 100%; background: #fff; }
 .bottom-left-hp.low .hp-fill { background: var(--danger); }
+.bottom-left-hp.regen .hp-fill { background: var(--mint); box-shadow: 0 0 10px rgba(77, 255, 184, 0.75); }
 
 .bottom-right-ammo { position: fixed; bottom: calc(12px + env(safe-area-inset-bottom)); right: calc(16px + env(safe-area-inset-right)); text-align: right; }
 .ammo-caption { font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, 0.72); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8); }

@@ -1420,12 +1420,15 @@ export class HudManager {
     if (p.timerStr !== timerStr) { this.el.timer.textContent = timerStr; p.timerStr = timerStr; }
 
     const hpInt = Math.max(0, Math.round(state.hp));
-    if (p.hpInt !== hpInt) {
+    const isRegen = Boolean(state.regenerating && hpInt < PLAYER.MAX_HP);
+    if (p.hpInt !== hpInt || p.isRegen !== isRegen) {
       this.el.hp.textContent = String(hpInt);
       const hpPct = Math.min(100, (hpInt / PLAYER.MAX_HP) * 100);
       this.el.hpFill.style.width = `${hpPct}%`;
       this.el.hpPanel.classList.toggle('low', hpPct <= 35);
+      this.el.hpPanel.classList.toggle('regen', isRegen);
       p.hpInt = hpInt;
+      p.isRegen = isRegen;
     }
 
     const ammoStr = state.reloading ? '--' : String(state.ammo);

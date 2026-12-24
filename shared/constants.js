@@ -10,6 +10,8 @@ export const PLAYER = {
   HEAD_OFFSET_STAND: 1.56,
   HEAD_OFFSET_CROUCH: 0.98,
   MAX_HP: 150,
+  REGEN_DELAY: 3.5,   // Seconds without taking damage before health regenerates
+  REGEN_RATE: 32,     // HP restored per second during regeneration
   RESPAWN_TIME: 3.0,
   STEP_HEIGHT: 0.45,
 };

@@ -607,6 +607,7 @@ export class GameEngine {
     const prevHp = this.local.hp;
     const wasAlive = this.local.alive;
     this.local.hp = s.hp;
+    this.local.regenerating = Boolean(s.regenerating);
     this.local.alive = s.alive;
     if (s.team) this.local.team = s.team;
     this.local.respawnTimer = s.respawnTimer || 0;
@@ -827,6 +828,8 @@ export class GameEngine {
     this.local.vx = 0; this.local.vy = 0; this.local.vz = 0;
     this.local.yaw = sp.yaw; this.local.pitch = 0;
     this.local.hp = PLAYER.MAX_HP;
+    this.local.regenDelayTimer = 0;
+    this.local.regenerating = false;
     this.local.alive = true;
     this.local.respawnTimer = 0;
     this.local.crouching = false;
@@ -1017,6 +1020,8 @@ export class GameEngine {
         this.visuals.get(hitEntity.id)?.triggerHitFlash();
       } else if (hitEntity.id === this.local.id && !killed) {
         this.damageFlash = 0.65;
+        this.local.regenDelayTimer = PLAYER.REGEN_DELAY;
+        this.local.regenerating = false;
         this.audio.playDamage();
         const dx = ox - this.local.x;
         const dz = oz - this.local.z;
@@ -1226,6 +1231,19 @@ export class GameEngine {
         }
       }
       return;
+    }
+
+    // Offline health regeneration after avoiding damage for REGEN_DELAY seconds
+    if (!this.online && this.local.hp < PLAYER.MAX_HP) {
+      this.local.regenDelayTimer = Math.max(0, (this.local.regenDelayTimer || 0) - dt);
+      if (this.local.regenDelayTimer <= 0) {
+        this.local.hp = Math.min(PLAYER.MAX_HP, this.local.hp + PLAYER.REGEN_RATE * dt);
+        this.local.regenerating = true;
+      } else {
+        this.local.regenerating = false;
+      }
+    } else if (!this.online) {
+      this.local.regenerating = false;
     }
 
     // Offline reload completion
@@ -1453,6 +1471,7 @@ export class GameEngine {
       mode: this.mode,
       fps: this.fps,
       hp: this.local.hp,
+      regenerating: Boolean(this.local.regenerating),
       alive: this.local.alive,
       respawnTimer: this.local.respawnTimer,
       weaponId: this.local.weapon,

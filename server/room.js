@@ -95,6 +95,7 @@ export class GameRoom {
       crouchAmount: 0,
       sprinting: false,
       hp: PLAYER.MAX_HP,
+      regenDelayTimer: 0,
       alive: true,
       respawnTimer: 0,
       spawnProtect: MATCH.SPAWN_PROTECTION,
@@ -424,6 +425,7 @@ export class GameRoom {
     for (const { target: hitEntity, dmg, headshot } of damageByTarget.values()) {
       if (!hitEntity.alive) continue;
       hitEntity.hp = Math.max(0, hitEntity.hp - dmg);
+      hitEntity.regenDelayTimer = PLAYER.REGEN_DELAY;
       const killed = hitEntity.hp <= 0;
 
       if (!shooter.isBot) {
@@ -521,6 +523,12 @@ export class GameRoom {
       }
 
       if (!e.isBot) {
+        if (e.hp < PLAYER.MAX_HP) {
+          e.regenDelayTimer = Math.max(0, (e.regenDelayTimer || 0) - dt);
+          if (e.regenDelayTimer <= 0) {
+            e.hp = Math.min(PLAYER.MAX_HP, e.hp + PLAYER.REGEN_RATE * dt);
+          }
+        }
         if (e.reloading) {
           e.reloadTimer -= dt;
           if (e.reloadTimer <= 0) {
@@ -552,6 +560,7 @@ export class GameRoom {
     e.vx = 0; e.vy = 0; e.vz = 0;
     e.yaw = sp.yaw; e.pitch = 0;
     e.hp = PLAYER.MAX_HP;
+    e.regenDelayTimer = 0;
     e.alive = true;
     e.crouching = false;
     e.crouchAmount = 0;
@@ -571,7 +580,8 @@ export class GameRoom {
     return {
       id: e.id,
       team: e.team,
-      hp: e.hp,
+      hp: Math.round(e.hp),
+      regenerating: Boolean(e.alive && e.hp < PLAYER.MAX_HP && (e.regenDelayTimer || 0) <= 0),
       alive: e.alive,
       respawnTimer: Number(Math.max(0, e.respawnTimer).toFixed(2)),
       weapon: e.weapon,
@@ -608,7 +618,7 @@ export class GameRoom {
         sprinting: e.sprinting,
         onGround: e.onGround !== false,
         reloading: Boolean(e.reloading),
-        hp: e.hp,
+        hp: Math.round(e.hp),
         alive: e.alive,
         weapon: e.weapon,
         kills: e.kills,
