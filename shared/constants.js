@@ -9,7 +9,7 @@ export const PLAYER = {
   HEAD_RADIUS: 0.25,
   HEAD_OFFSET_STAND: 1.56,
   HEAD_OFFSET_CROUCH: 0.98,
-  MAX_HP: 100,
+  MAX_HP: 150,
   RESPAWN_TIME: 3.0,
   STEP_HEIGHT: 0.45,
 };
@@ -38,7 +38,7 @@ export const MATCH = {
   MATCH_DURATION: 240, // 4:00 Team Deathmatch timer (seconds)
   MAX_PLAYERS_PER_ROOM: 12,
   DEFAULT_BOT_COUNT: 5,
-  SPAWN_PROTECTION: 1.2,
+  SPAWN_PROTECTION: 2.5,
   ROOM_CODE_LEN: 6,
 };
 

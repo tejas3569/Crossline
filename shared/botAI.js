@@ -82,7 +82,7 @@ export function updateBotAI(bot, allEntities, map, dt, rand = Math.random) {
 
     if (bot.targetId !== target.id) {
       bot.targetId = target.id;
-      bot.reactionTimer = 0.28 + rand() * 0.25;
+      bot.reactionTimer = 0.48 + rand() * 0.42;
     }
 
     // Tactical strafe & distance control
@@ -106,16 +106,16 @@ export function updateBotAI(bot, allEntities, map, dt, rand = Math.random) {
       bot.ammo > 0 &&
       bot.fireCooldown <= 0 &&
       bot.reactionTimer <= 0 &&
-      Math.abs(yawDiff) < 0.28
+      Math.abs(yawDiff) < 0.25
     ) {
-      const spread = (bot.weapon === 'sniper' ? 0.055 : 0.085) + (targetDist * 0.0008);
+      const spread = (bot.weapon === 'sniper' ? 0.085 : 0.125) + (targetDist * 0.0014);
       const sx = -Math.sin(bot.yaw) * Math.cos(bot.pitch) + (rand() - 0.5) * spread;
-      const sy = Math.sin(bot.pitch) + (rand() - 0.5) * spread * 0.7;
+      const sy = Math.sin(bot.pitch) + (rand() - 0.5) * spread * 0.8;
       const sz = -Math.cos(bot.yaw) * Math.cos(bot.pitch) + (rand() - 0.5) * spread;
       const len = Math.hypot(sx, sy, sz) || 1;
 
       bot.ammo -= 1;
-      bot.fireCooldown = bot.weapon === 'sniper' ? 1.45 + rand() * 0.5 : 0.26 + rand() * 0.16;
+      bot.fireCooldown = bot.weapon === 'sniper' ? 1.85 + rand() * 0.65 : 0.36 + rand() * 0.24;
       fireAction = {
         ox: bot.x,
         oy: eyeY,

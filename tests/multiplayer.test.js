@@ -82,8 +82,8 @@ try {
   stepMove(wsA, welcomeA.entity, { x: 0, y: 0, z: 27 });
   stepMove(wsB, welcomeB.entity, { x: 0, y: 0, z: 25 });
 
-  // Wait for spawn protection (1.2s) to expire
-  await new Promise((r) => setTimeout(r, 1350));
+  // Wait for spawn protection (2.5s) to expire
+  await new Promise((r) => setTimeout(r, 2650));
 
   // Switch A to sniper (headshot = 195 dmg instant kill)
   wsA.send(JSON.stringify({ type: MSG.SWITCH_WEAPON, weapon: 'sniper' }));

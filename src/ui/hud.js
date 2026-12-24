@@ -1,4 +1,5 @@
 import { MAP_LIST } from '../../shared/mapData.js';
+import { PLAYER } from '../../shared/constants.js';
 import { WEAPON_ORDER, getWeapon } from '../../shared/weapons.js';
 import { isTouchDevice } from '../game/settings.js';
 import {
@@ -333,7 +334,7 @@ export class HudManager {
         <div id="hp-panel" class="bottom-left-hp">
           <div class="hp-row-clean">
             <span class="hp-plus">${SVG_ICONS.plus}</span>
-            <span id="hud-hp" class="hp-val">100</span>
+            <span id="hud-hp" class="hp-val">${PLAYER.MAX_HP}</span>
             <span class="hp-label">HP</span>
           </div>
           <div class="hp-bar"><div id="hp-fill" class="hp-fill" style="width:100%;"></div></div>
@@ -1421,8 +1422,9 @@ export class HudManager {
     const hpInt = Math.max(0, Math.round(state.hp));
     if (p.hpInt !== hpInt) {
       this.el.hp.textContent = String(hpInt);
-      this.el.hpFill.style.width = `${Math.min(100, hpInt)}%`;
-      this.el.hpPanel.classList.toggle('low', hpInt <= 35);
+      const hpPct = Math.min(100, (hpInt / PLAYER.MAX_HP) * 100);
+      this.el.hpFill.style.width = `${hpPct}%`;
+      this.el.hpPanel.classList.toggle('low', hpPct <= 35);
       p.hpInt = hpInt;
     }
 
@@ -1464,14 +1466,14 @@ export class HudManager {
       }
     }
     if (showRespawn) {
-      const k = state.lastKiller || { name: 'ENEMY', team: 'red', hp: 100 };
+      const k = state.lastKiller || { name: 'ENEMY', team: 'red', hp: PLAYER.MAX_HP };
       const kKey = `${k.name}|${k.team}|${k.hp}`;
       if (p.kKey !== kKey) {
         this.el.deathKillerName.textContent = k.name;
         this.el.deathKillerTeam.textContent = (k.team || 'red').toUpperCase();
         this.el.deathKillerTeam.className = `death-team-badge ${k.team === 'blue' ? 'blue' : 'red'}`;
-        this.el.deathKillerHpFill.style.width = `${Math.max(0, Math.min(100, k.hp))}%`;
-        this.el.deathKillerHpText.textContent = `HP ${Math.max(0, Math.round(k.hp))}`;
+        this.el.deathKillerHpFill.style.width = `${Math.max(0, Math.min(100, (k.hp / PLAYER.MAX_HP) * 100))}%`;
+        this.el.deathKillerHpText.textContent = `HP ${Math.max(0, Math.round(k.hp))} / ${PLAYER.MAX_HP}`;
         p.kKey = kKey;
       }
       const rs = state.respawnTimer.toFixed(1);
